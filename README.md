@@ -12,6 +12,10 @@ A home karaoke player that runs in the browser and installs as an app on a PC, p
 - Plays YouTube karaoke videos on the stage through YouTube's own player.
 - Looks up timed lyrics for your music files from [LRCLIB](https://lrclib.net).
 - Includes a song maker: paste the lyrics, then tap them in time with the music.
+- Keeps favorites, a history of what you sang, and playlists.
+- Has a mixer for MIDI and KAR songs: bass guitar, drums, melody guide and the rest of the band, echo, and a fader with mute and solo for every instrument.
+- Shows a score for fun after each song, with a cheer.
+- Lets you choose the lyric font, size and colours, the count-in, the app colours, and your own pictures or videos behind the lyrics.
 
 Songs you add stay on your device. Nothing is uploaded.
 

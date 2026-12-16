@@ -393,8 +393,38 @@
     return counts[3] > 8 ? 3 : -1;          // KAR files keep the melody on channel 4 by convention
   }
 
+  const GM = ('Grand Piano,Bright Piano,Electric Grand,Honky-tonk Piano,Electric Piano 1,Electric Piano 2,Harpsichord,Clavinet,Celesta,Glockenspiel,Music Box,Vibraphone,Marimba,Xylophone,Tubular Bells,Dulcimer,'
+    + 'Drawbar Organ,Percussive Organ,Rock Organ,Church Organ,Reed Organ,Accordion,Harmonica,Bandoneon,Nylon Guitar,Steel Guitar,Jazz Guitar,Clean Guitar,Muted Guitar,Overdrive Guitar,Distortion Guitar,Guitar Harmonics,'
+    + 'Acoustic Bass,Finger Bass,Pick Bass,Fretless Bass,Slap Bass 1,Slap Bass 2,Synth Bass 1,Synth Bass 2,Violin,Viola,Cello,Contrabass,Tremolo Strings,Pizzicato Strings,Harp,Timpani,'
+    + 'Strings 1,Strings 2,Synth Strings 1,Synth Strings 2,Choir Aahs,Voice Oohs,Synth Voice,Orchestra Hit,Trumpet,Trombone,Tuba,Muted Trumpet,French Horn,Brass Section,Synth Brass 1,Synth Brass 2,'
+    + 'Soprano Sax,Alto Sax,Tenor Sax,Baritone Sax,Oboe,English Horn,Bassoon,Clarinet,Piccolo,Flute,Recorder,Pan Flute,Blown Bottle,Shakuhachi,Whistle,Ocarina,'
+    + 'Square Lead,Saw Lead,Calliope Lead,Chiff Lead,Charang Lead,Voice Lead,Fifths Lead,Bass and Lead,New Age Pad,Warm Pad,Polysynth Pad,Choir Pad,Bowed Pad,Metallic Pad,Halo Pad,Sweep Pad,'
+    + 'Rain,Soundtrack,Crystal,Atmosphere,Brightness,Goblins,Echoes,Sci-fi,Sitar,Banjo,Shamisen,Koto,Kalimba,Bagpipe,Fiddle,Shanai,'
+    + 'Tinkle Bell,Agogo,Steel Drums,Woodblock,Taiko,Melodic Tom,Synth Drum,Reverse Cymbal,Fret Noise,Breath Noise,Seashore,Bird Tweet,Telephone,Helicopter,Applause,Gunshot').split(',');
+
+  /* which instrument each channel of a song plays, and which part of the band it belongs to */
+  function describeChannels(midi, guideCh) {
+    const notes = new Array(16).fill(0), prog = new Array(16).fill(-1);
+    for (const e of midi.events) {
+      const hi = e.st & 0xf0, ch = e.st & 15;
+      if (hi === 0x90) notes[ch]++;
+      else if (hi === 0xc0 && (prog[ch] < 0 || !notes[ch])) prog[ch] = e.a;
+    }
+    const out = [];
+    for (let ch = 0; ch < 16; ch++) {
+      if (!notes[ch]) continue;
+      const p = prog[ch] < 0 ? 0 : prog[ch];
+      const group = ch === 9 ? 'drums' : ch === guideCh ? 'melody' : (p >= 32 && p <= 39) ? 'bass' : 'others';
+      out.push({ ch, name: ch === 9 ? 'Drums' : GM[p] || 'Instrument', group });
+    }
+    return out;
+  }
+
   class MidiPlayer {
     constructor() {
+      this.mix = { bass: 1, drums: 1, melody: 1, others: 1 }; this.echo = 'normal';
+      this.chLevel = new Array(16).fill(1); this.chMute = new Array(16).fill(false); this.chSolo = new Array(16).fill(false);
+      this.cc7 = new Array(16).fill(100); this.cc91 = new Array(16).fill(40); this.groupOf = new Array(16).fill('others'); this.channels = [];
       this.kind = 'midi'; this.midi = null; this.state = 'idle';
       this.rate = 1; this.key = 0; this.guide = 1; this.guideCh = -1; this.vol = 0.8;
       this.pos = 0; this.idx = 0; this.aCtx = 0; this.aSong = 0;
@@ -408,8 +438,42 @@
       this.midi = parsed || parseMidi(bytes);
       this.duration = this.midi.duration;
       this.guideCh = findGuideChannel(this.midi);
+      this.channels = describeChannels(this.midi, this.guideCh);
+      this.groupOf.fill('others');
+      for (const c of this.channels) this.groupOf[c.ch] = c.group;
+      this.chLevel.fill(1); this.chMute.fill(false); this.chSolo.fill(false);
       this.pos = 0; this.idx = 0; this.state = 'ready';
       return Promise.resolve();
+    }
+    /* Mixer: each channel's own volume is scaled by its band part, its own fader, and mute or solo. */
+    _vol(ch) {
+      const solo = this.chSolo.includes(true);
+      const heard = solo ? this.chSolo[ch] : !this.chMute[ch];
+      return heard ? Math.max(0, Math.min(127, Math.round(this.cc7[ch] * this.mix[this.groupOf[ch]] * this.chLevel[ch]))) : 0;
+    }
+    _echo(ch) {
+      const v = this.cc91[ch];
+      return this.echo === 'off' ? 0 : this.echo === 'light' ? Math.round(v * 0.45) : this.echo === 'strong' ? Math.min(127, Math.round(Math.max(v, 40) * 2)) : v;
+    }
+    _applyMix(at) {
+      const v = Sound.voice;
+      if (!v || !this.midi) return;
+      for (let c = 0; c < 16; c++) { v.send([0xb0 | c, 7, this._vol(c)], at); v.send([0xb0 | c, 91, this._echo(c)], at); }
+    }
+    _control(e, at) {                         // volume and echo messages from the file pass through the mixer
+      const ch = e.st & 15;
+      if (e.a === 7) { this.cc7[ch] = e.b; Sound.voice.send([e.st, 7, this._vol(ch)], at); return true; }
+      if (e.a === 91) { this.cc91[ch] = e.b; Sound.voice.send([e.st, 91, this._echo(ch)], at); return true; }
+      return false;
+    }
+    _mixNow() { if (this.state === 'playing') this._applyMix(Math.max(Sound.ctx.currentTime, this.aCtx)); }
+    setMix(m) { Object.assign(this.mix, m); this._mixNow(); }
+    setEcho(mode) { this.echo = mode; this._mixNow(); }
+    setChannel(ch, o) {
+      if (o.level != null) this.chLevel[ch] = o.level;
+      if (o.mute != null) this.chMute[ch] = o.mute;
+      if (o.solo != null) this.chSolo[ch] = o.solo;
+      this._mixNow();
     }
     get time() {
       if (this.state !== 'playing') return this.pos;
@@ -433,7 +497,14 @@
       v.reset();
       const ev = this.midi.events;
       let i = 0;
-      for (; i < ev.length && ev[i].t < to; i++) { const e = ev[i]; if ((e.st & 0xe0) !== 0x80) v.send([e.st, e.a, e.b]); }
+      this.cc7.fill(100); this.cc91.fill(40);
+      for (; i < ev.length && ev[i].t < to; i++) {
+        const e = ev[i];
+        if ((e.st & 0xe0) === 0x80) continue;
+        if ((e.st & 0xf0) === 0xb0 && this._control(e)) continue;
+        v.send([e.st, e.a, e.b]);
+      }
+      this._applyMix();
       this.idx = i;
     }
     async play() {
@@ -466,7 +537,6 @@
         if (hi === 0x90) {
           let n = e.a, vel = e.b;
           if (ch !== 9) { n += this.key; if (n < 0 || n > 127) continue; }
-          if (ch === this.guideCh) { vel = Math.round(vel * this.guide); if (vel < 1) continue; }
           this.held.set((ch << 7) | e.a, n);                       // remember the pitch that was really played
           v.send([e.st, n, vel], at);
         } else if (hi === 0x80) {
@@ -474,6 +544,8 @@
           if (n === undefined) continue;
           this.held.delete(id);
           v.send([e.st, n, e.b], at);
+        } else if (hi === 0xb0 && this._control(e, at)) {
+          continue;
         } else v.send([e.st, e.a, e.b], at);
       }
       if (this.time >= this.duration) { this._halt('ended'); this.pos = this.duration; if (this.onend) this.onend(); }
@@ -492,7 +564,7 @@
     _reanchor() { if (this.state === 'playing') { const t = this.time; this.aCtx = Sound.ctx.currentTime; this.aSong = t; } }
     setTempo(r) { this._reanchor(); this.rate = r; }
     setKey(k) { this.key = k; }                                   // sounding notes finish at their old pitch
-    setGuide(g) { this.guide = g; }
+    setGuide(g) { this.guide = g; this.setMix({ melody: g }); }
     setVolume(v) {
       this.vol = v;
       if (!Sound.midiGain || this.state !== 'playing') return;      // while stopped the output stays muted

@@ -1,5 +1,5 @@
 /* Encore Karaoke: keeps a copy of the app on the device so it opens without the internet. */
-const VERSION = 'encore-v1';
+const VERSION = 'encore-v2';
 const CORE = ['./', 'index.html', 'app.js', 'engine.js', 'spessa.min.js', 'spessasynth_processor.min.js',
   'vendor/webaudio-tinysynth.min.js', 'GeneralUserGS.sf3', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const KEEP = /\.(sf3|png|woff2?)$|\/vendor\//;                    // files that never change: answer from the copy first

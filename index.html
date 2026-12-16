@@ -27,6 +27,10 @@ button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 [hidden]{display:none!important}
+:root[data-skin="blue"]{--ink:#0d1626;--deck:#131f35;--rail:#1b2b47;--edge:#2c4268;--stage:#070d1a;--glow:#1c3a6b}
+:root[data-skin="plum"]{--ink:#1a1024;--deck:#231733;--rail:#302046;--edge:#4a3466;--stage:#0f0817;--glow:#472a6b}
+:root[data-skin="rose"]{--ink:#24101a;--deck:#301624;--rail:#421f31;--edge:#643249;--stage:#16080f;--glow:#6b2a47}
+:root[data-skin="charcoal"]{--ink:#15171a;--deck:#1d2024;--rail:#282c31;--edge:#3d4349;--stage:#0b0c0e;--glow:#33393f}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -42,6 +46,8 @@ button{cursor:pointer}
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 18l-7-8h14z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.400 5 12 10.600 17.600 5 19 6.400 13.400 12 19 17.600 17.600 19 12 13.400 6.400 19 5 17.600 10.600 12 5 6.400z"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.500" cy="12" r="2"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5 4.6 13.4a4.9 4.9 0 0 1 6.9-7l.5.5.5-.5a4.9 4.9 0 0 1 6.9 7zm0-2.8 5.9-5.7a2.9 2.9 0 0 0-4.1-4.1L12 9.7l-1.8-1.8A2.9 2.9 0 0 0 6.100 12z"/></symbol>
+  <symbol id="i-heart-on" viewBox="0 0 24 24"><path d="M12 20.5 4.6 13.4a4.9 4.9 0 0 1 6.9-7l.5.5.5-.5a4.9 4.9 0 0 1 6.9 7z"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3.500 3.500 0 0 0-3.500 3.500v5a3.500 3.500 0 0 0 7 0v-5A3.500 3.500 0 0 0 12 3zM6 11.500a6 6 0 0 0 4.900 5.900V20H8v2h8v-2h-2.900v-2.600A6 6 0 0 0 18 11.500h-2a4 4 0 0 1-8 0z"/></symbol>
 </svg>
 
@@ -67,6 +73,7 @@ button{cursor:pointer}
   <div class="brand"><svg><use href="#i-mic"/></svg><span>Encore <small>home karaoke</small></span></div>
   <button class="btn primary" id="btnAdd" type="button">Add songs</button>
   <button class="btn" id="btnMake" type="button">Make a song</button>
+  <button class="btn" id="btnSettings" type="button">Settings</button>
   <button class="btn" id="btnInstall" type="button" hidden>Install as app</button>
 </header>
 
@@ -74,7 +81,7 @@ button{cursor:pointer}
 .floor{display:grid;grid-template-columns:minmax(0,1fr) 390px;min-height:0}
 .stagecol{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0;background:var(--stage)}
 .stage{position:relative;overflow:hidden;min-height:0;container-type:size;background:
-  radial-gradient(120% 90% at 50% 115%,#1d4152 0%,transparent 62%),
+  radial-gradient(120% 90% at 50% 115%,var(--glow,#1d4152) 0%,transparent 62%),
   radial-gradient(60% 50% at 12% -10%,rgba(255,184,46,.16),transparent 70%),
   radial-gradient(60% 50% at 88% -10%,rgba(255,92,122,.14),transparent 70%),var(--stage)}
 .stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;opacity:0;pointer-events:none}
@@ -82,6 +89,19 @@ button{cursor:pointer}
 .layer{position:absolute;inset:0;display:none}
 .stage[data-mode="idle"] .idle,.stage[data-mode="title"] .titlecard,.stage[data-mode="lyrics"] .lyrics,.stage[data-mode="link"] .linkcard{display:flex}
 .stage[data-mode="yt"] .ytlayer{display:block;background:#000}
+.bg{position:absolute;inset:0;display:none}
+.stage.hasbg .bg{display:block}
+.stage[data-mode="video"] .bg,.stage[data-mode="yt"] .bg{display:none}
+.bg img,.bg video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.2s}
+.bg .on{opacity:1}
+.bg::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(4,9,13,.3),rgba(4,9,13,.6))}
+.stage[data-mode="score"] .scorecard{display:flex}
+.scorecard{flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:24px;text-align:center}
+.scorecard .num{font:700 clamp(13px,1.6vw,20px)/1.2 var(--display);color:var(--mute);letter-spacing:.04em;overflow-wrap:anywhere}
+.scorecard .big{font:700 clamp(90px,24cqh,260px)/1 var(--display);color:var(--gold);font-variant-numeric:tabular-nums;text-shadow:0 .04em 0 #3a1d00}
+.scorecard .word{font:800 clamp(22px,4.4vw,58px)/1.1 var(--lyric)}
+.scorecard small{color:var(--mute);font-size:13px}
+.skip{position:absolute;right:3%;bottom:12%;z-index:2}
 .ytlayer iframe,.ytlayer #ytPlayer{position:absolute;inset:0;width:100%;height:100%;border:0}
 
 .idle{flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,2.400vh,22px);padding:24px;text-align:center}
@@ -100,15 +120,16 @@ button{cursor:pointer}
 .titlecard .note{margin-top:14px;color:var(--mute);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
 
 .lyrics{flex-direction:column;justify-content:center;gap:clamp(8px,3vh,34px);padding:4% 4% 7%}
-.slot{min-height:1.25em;font:800 clamp(22px,5vw,84px)/1.25 var(--lyric);font-size:clamp(22px,min(7.6cqw,17cqh),130px);white-space:pre;display:flex}
+.slot{min-height:1.25em;font:800 clamp(22px,5vw,84px)/1.25 var(--lyric);font-size:clamp(18px,calc(min(7.6cqw,17cqh) * var(--ls,1)),190px);white-space:pre;display:flex}
 .slot.a{justify-content:flex-start}.slot.b{justify-content:flex-end}
 .line{position:relative;display:inline-block;transform-origin:left center}
 .slot.b .line{transform-origin:right center}
-.line .base{color:var(--paper);-webkit-text-stroke:.14em #04090d;paint-order:stroke fill;text-shadow:0 .06em .12em rgba(0,0,0,.6)}
-.line .fill{position:absolute;left:0;top:0;color:var(--gold);-webkit-text-stroke:.14em #3a1d00;paint-order:stroke fill;clip-path:inset(-30% 100% -30% -5%);will-change:clip-path}
+.line .base{color:var(--ly-base,var(--paper));-webkit-text-stroke:.14em #04090d;paint-order:stroke fill;text-shadow:0 .06em .12em rgba(0,0,0,.6)}
+.line .fill{position:absolute;left:0;top:0;color:var(--ly-fill,var(--gold));-webkit-text-stroke:.14em var(--ly-edge,#3a1d00);paint-order:stroke fill;clip-path:inset(-30% 100% -30% -5%);will-change:clip-path}
 .count{position:absolute;left:4%;top:5%;display:flex;gap:.4em;font-size:clamp(14px,2.200vw,30px)}
 .count i{width:1em;height:1em;border-radius:50%;background:var(--gold);box-shadow:0 0 0 .18em #04090d}
 .count i.off{background:transparent;box-shadow:inset 0 0 0 .12em var(--edge)}
+.count.digit{font:700 clamp(40px,9cqh,110px)/1 var(--display);color:var(--gold);text-shadow:0 .05em 0 #04090d}
 .interlude{position:absolute;left:0;right:0;bottom:16%;text-align:center;color:var(--mute);font-weight:600;font-size:clamp(14px,1.800vw,22px)}
 
 .linkcard{flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
@@ -142,6 +163,7 @@ button{cursor:pointer}
 <main class="floor">
   <section class="stagecol" id="stagecol">
     <div class="stage" id="stage" data-mode="idle">
+      <div class="bg" id="bg"><img id="bgA" alt=""><img id="bgB" alt=""><video id="bgV" muted loop playsinline></video></div>
       <video id="media" playsinline preload="auto"></video>
       <div class="layer idle">
         <h1>Type a song number</h1>
@@ -159,7 +181,9 @@ button{cursor:pointer}
         <div class="slot a" id="slotA"></div>
         <div class="slot b" id="slotB"></div>
       </div>
+      <div class="layer scorecard"><div class="num" id="scSong"></div><div class="big" id="scNum">0</div><div class="word" id="scWord"></div><small>A score for fun</small></div>
       <div class="count" id="count" hidden></div>
+      <button class="btn skip" id="btnSkip" type="button" hidden>Skip the music</button>
       <div class="interlude" id="interlude" hidden>♪ music ♪</div>
       <div class="layer ytlayer"><div id="ytPlayer"></div></div>
       <div class="layer linkcard">
@@ -194,7 +218,7 @@ button{cursor:pointer}
         <button class="icon small" id="tempoUp" type="button" aria-label="Faster"><svg><use href="#i-up"/></svg></button>
       </div>
       <label class="slide" for="volume">Volume <input id="volume" type="range" min="0" max="100" value="80"></label>
-      <button class="btn" id="btnSound" type="button" aria-expanded="false" aria-controls="soundPop">Sound</button>
+      <button class="btn" id="btnSound" type="button" aria-expanded="false" aria-controls="soundPop">Mixer</button>
     </div>
   </section>
 
@@ -207,11 +231,20 @@ button{cursor:pointer}
 .panes{min-height:0;overflow:hidden}
 .pane{display:none;height:100%;min-height:0;overflow:auto;flex-direction:column}
 .pane.on{display:flex}
-.search{position:sticky;top:0;z-index:1;padding:12px;background:var(--deck);border-bottom:1px solid var(--edge);display:flex;gap:8px}
+.search{position:sticky;top:0;z-index:1;padding:12px;background:var(--deck);border-bottom:1px solid var(--edge);display:grid;gap:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chips button{border:1px solid var(--edge);background:var(--ink);border-radius:99px;padding:5px 12px;font-size:13px;font-weight:700;color:var(--mute)}
+.chips button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.chips .sort{margin-left:auto;border-style:dashed}
+.plbar{display:flex;gap:8px;align-items:center}
+.plbar select{flex:1;min-width:0}
+.heart{border:0;background:none;padding:4px;color:var(--mute);display:grid}
+.heart svg{width:20px;height:20px;fill:currentColor}
+.heart.on{color:var(--rose)}
 .field{width:100%;border:1px solid var(--edge);background:var(--ink);border-radius:8px;padding:9px 12px}
 .field::placeholder{color:var(--mute)}
 .songs{list-style:none;margin:0;padding:0}
-.song{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid rgba(44,73,87,.6)}
+.song{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid rgba(44,73,87,.6)}
 .song .n{font:700 13px/1 var(--display);color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:.04em}
 .song .t{min-width:0}
 .song .t b{display:block;overflow-wrap:anywhere;line-height:1.25}
@@ -248,7 +281,14 @@ button{cursor:pointer}
     </div>
     <div class="panes">
       <div class="pane on" id="pane-book" role="tabpanel" aria-labelledby="tab-book">
-        <div class="search"><input class="field" id="search" type="search" placeholder="Search by title, artist or number" autocomplete="off"></div>
+        <div class="search">
+          <input class="field" id="search" type="search" placeholder="Search by title, artist or number" autocomplete="off">
+          <div class="chips" id="chips">
+            <button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="fav" aria-pressed="false">Favorites</button><button type="button" data-f="history" aria-pressed="false">History</button><button type="button" data-f="list" aria-pressed="false">Playlists</button>
+            <button type="button" class="sort" id="sortBtn" title="Change the order of the list">By number</button>
+          </div>
+          <div class="plbar" id="plBar" hidden><select class="field" id="plPick" aria-label="Playlist"></select><button class="btn" id="plAll" type="button">Reserve all</button><button class="btn ghost" id="plDel" type="button">Delete</button></div>
+        </div>
         <ul class="songs" id="songList"></ul>
         <div class="empty" id="bookEmpty" hidden>No songs match. Try another word, or add songs.</div>
       </div>
@@ -304,11 +344,30 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
 .seg button{border:0;background:var(--ink);padding:8px 12px;font-weight:600;color:var(--mute)}
 .seg button[aria-pressed="true"]{background:var(--gold);color:#1d1400}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--paper);color:#10202a;font-weight:700;padding:10px 16px;border-radius:10px;z-index:40;max-width:min(92vw,560px);text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45)}
-.pop{position:fixed;z-index:30;background:var(--rail);border:1px solid var(--edge);border-radius:12px;padding:14px;display:grid;gap:12px;width:300px;max-width:calc(100vw - 16px);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.pop{position:fixed;z-index:30;background:var(--rail);border:1px solid var(--edge);border-radius:12px;padding:14px;display:grid;gap:10px;width:360px;max-width:calc(100vw - 16px);max-height:calc(100vh - 90px);overflow:auto;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .pop .slide{justify-content:space-between}
 .pop .slide input{width:130px}
 .pop .slide output{min-width:3.2em;text-align:right;color:var(--paper);font-variant-numeric:tabular-nums;text-transform:none;letter-spacing:0}
 .pop p{margin:0;color:var(--mute);font-size:13px}
+.pop h3,.sheet h3{margin:6px 0 0;font:700 12px/1.2 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--gold)}
+.pop h3 small{font:500 12px/1 var(--body);color:var(--mute);text-transform:none;letter-spacing:0;margin-left:6px}
+.cap{color:var(--mute);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.seg.wrap{flex-wrap:wrap;border:0;gap:6px;overflow:visible}
+.seg.wrap button{border:1px solid var(--edge);border-radius:8px}
+.chrow{display:grid;grid-template-columns:minmax(0,1fr) 92px auto auto;gap:6px;align-items:center;font-size:13px}
+.chrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chrow input{width:92px;accent-color:var(--gold)}
+.tog{width:26px;height:24px;border-radius:6px;border:1px solid var(--edge);background:var(--ink);font-size:11px;font-weight:700;color:var(--mute);padding:0}
+.tog[aria-pressed="true"]{background:var(--rose);border-color:var(--rose);color:#2a0009}
+.tog.solo[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.setrow{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap}
+.setrow .cap{flex:0 0 130px}
+.pv{background:var(--stage);border:1px solid var(--edge);border-radius:12px;padding:16px;text-align:center;overflow:hidden}
+.pv .line{font-family:var(--lyric);font-weight:800;font-size:34px;line-height:1.25;white-space:nowrap}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}
+.thumb{position:relative;width:96px;height:60px;border-radius:8px;overflow:hidden;border:1px solid var(--edge);background:var(--ink)}
+.thumb img,.thumb video{width:100%;height:100%;object-fit:cover}
+.thumb button{position:absolute;right:3px;top:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(4,9,13,.8);color:var(--paper);font-weight:700;padding:0;line-height:1}
 .menu{position:fixed;z-index:30;background:var(--rail);border:1px solid var(--edge);border-radius:10px;padding:6px;display:grid;min-width:190px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .menu button{border:0;background:none;text-align:left;padding:9px 10px;border-radius:6px;font-weight:600}
 .menu button:hover{background:var(--deck)}
@@ -421,11 +480,54 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
   </div>
 </div>
 
+<!-- Settings -->
+<div class="veil" id="dlgSet" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="setH">
+    <div class="head"><h2 id="setH">Settings</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <h3>Lyrics</h3>
+    <div class="pv"><div class="line" id="pvLine"><div class="base">Sing along tonight</div><div class="fill" aria-hidden="true">Sing along tonight</div></div></div>
+    <div class="setrow"><span class="cap">Font</span><div class="seg wrap" id="setFont"></div></div>
+    <div class="setrow"><span class="cap">Size</span><div class="dial"><button class="icon small" id="sizeDown" type="button" aria-label="Smaller lyrics"><svg><use href="#i-down"/></svg></button><output id="sizeOut">100%</output><button class="icon small" id="sizeUp" type="button" aria-label="Larger lyrics"><svg><use href="#i-up"/></svg></button></div></div>
+    <div class="setrow"><span class="cap">Colour</span><div class="seg wrap" id="setColour"></div></div>
+    <h3>Singing</h3>
+    <div class="setrow"><span class="cap">Score after a song</span><div class="seg" id="setScore"></div><span style="color:var(--mute);font-size:13px">A score for fun. It does not listen to your singing.</span></div>
+    <div class="setrow"><span class="cap">Cheer sound</span><div class="seg" id="setCheer"></div></div>
+    <div class="setrow"><span class="cap">Count-in</span><div class="seg" id="setCount"></div></div>
+    <h3>Screen</h3>
+    <div class="setrow"><span class="cap">App colours</span><div class="seg wrap" id="setSkin"></div></div>
+    <div class="setrow"><span class="cap">Behind the lyrics</span><div class="seg" id="setBg"></div></div>
+    <div id="bgBox" style="display:grid;gap:12px">
+      <div class="setrow"><span class="cap">Change picture</span><div class="seg wrap" id="setBgEvery"></div></div>
+      <div class="setrow"><button class="btn" id="bgAdd" type="button">Add pictures or videos</button><span id="bgMsg" style="color:var(--mute);font-size:13px"></span></div>
+      <input id="bgFile" type="file" multiple hidden accept="image/*,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm">
+      <div class="thumbs" id="bgList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Name a playlist -->
+<div class="veil" id="dlgName" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="nameH" style="width:min(420px,100%)">
+    <div class="head"><h2 id="nameH">New playlist</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <label class="lab" for="plName">Name<input class="field" id="plName" type="text" maxlength="40" autocomplete="off"></label>
+    <div id="plErr" class="err" hidden></div>
+    <div class="row end"><button class="btn primary" id="plSave" type="button">Create</button></div>
+  </div>
+</div>
+
 <div class="pop" id="soundPop" hidden>
+  <h3>Tone</h3>
   <label class="slide" for="bass">Bass <input id="bass" type="range" min="-12" max="12" step="1" value="0"><output id="bassOut">0</output></label>
   <label class="slide" for="treble">Treble <input id="treble" type="range" min="-12" max="12" step="1" value="0"><output id="trebleOut">0</output></label>
-  <label class="slide" id="guideWrap" for="guide">Melody guide <input id="guide" type="range" min="0" max="100" value="100"><output id="guideOut">100%</output></label>
   <button class="btn ghost" id="toneReset" type="button">Set bass and treble back to 0</button>
+  <h3>The band <small>MIDI and KAR songs</small></h3>
+  <label class="slide" for="mixBass">Bass guitar <input id="mixBass" type="range" min="0" max="100" value="100"><output id="mixBassOut">100%</output></label>
+  <label class="slide" for="mixDrums">Drums <input id="mixDrums" type="range" min="0" max="100" value="100"><output id="mixDrumsOut">100%</output></label>
+  <label class="slide" id="guideWrap" for="guide">Melody guide <input id="guide" type="range" min="0" max="100" value="100"><output id="guideOut">100%</output></label>
+  <label class="slide" for="mixOthers">Others <input id="mixOthers" type="range" min="0" max="100" value="100"><output id="mixOthersOut">100%</output></label>
+  <div class="row" style="justify-content:space-between"><span class="cap">Echo</span><div class="seg" id="echoSeg"></div></div>
+  <h3>Instruments in this song</h3>
+  <div id="chList"></div>
   <p id="soundInfo"></p>
 </div>
 <div class="menu" id="menu" hidden></div>
