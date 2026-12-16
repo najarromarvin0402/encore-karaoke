@@ -102,6 +102,11 @@ button{cursor:pointer}
 .scorecard .word{font:800 clamp(22px,4.4vw,58px)/1.1 var(--lyric)}
 .scorecard small{color:var(--mute);font-size:13px}
 .skip{position:absolute;right:3%;bottom:12%;z-index:2}
+.scorecard small{max-width:52ch}
+.pitch{position:absolute;left:4%;bottom:11%;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--mute);background:rgba(4,9,13,.6);border-radius:99px;padding:4px 12px 4px 8px}
+.pitch i{width:12px;height:12px;border-radius:50%;background:var(--edge)}
+.pitch.hit{color:var(--paper)}
+.pitch.hit i{background:#62e08a;box-shadow:0 0 10px #62e08a}
 .ytlayer iframe,.ytlayer #ytPlayer{position:absolute;inset:0;width:100%;height:100%;border:0}
 
 .idle{flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,2.400vh,22px);padding:24px;text-align:center}
@@ -181,10 +186,11 @@ button{cursor:pointer}
         <div class="slot a" id="slotA"></div>
         <div class="slot b" id="slotB"></div>
       </div>
-      <div class="layer scorecard"><div class="num" id="scSong"></div><div class="big" id="scNum">0</div><div class="word" id="scWord"></div><small>A score for fun</small></div>
+      <div class="layer scorecard"><div class="num" id="scSong"></div><div class="big" id="scNum">0</div><div class="word" id="scWord"></div><small id="scNote">A score for fun</small></div>
       <div class="count" id="count" hidden></div>
       <button class="btn skip" id="btnSkip" type="button" hidden>Skip the music</button>
       <div class="interlude" id="interlude" hidden>♪ music ♪</div>
+      <div class="pitch" id="pitchDot" hidden><i></i><span>On pitch</span></div>
       <div class="layer ytlayer"><div id="ytPlayer"></div></div>
       <div class="layer linkcard">
         <div class="num" id="lkNum"></div>
@@ -219,6 +225,7 @@ button{cursor:pointer}
       </div>
       <label class="slide" for="volume">Volume <input id="volume" type="range" min="0" max="100" value="80"></label>
       <button class="btn" id="btnSound" type="button" aria-expanded="false" aria-controls="soundPop">Mixer</button>
+      <button class="icon" id="btnMic" type="button" aria-pressed="false" title="Turn the microphone on or off" aria-label="Microphone" hidden><svg><use href="#i-mic"/></svg></button>
     </div>
   </section>
 
@@ -257,6 +264,12 @@ button{cursor:pointer}
 .qhead{padding:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
 .qhead label{display:flex;gap:8px;align-items:center;color:var(--mute);font-size:13px}
 .qhead input{accent-color:var(--gold)}
+.icon[aria-pressed="true"]{background:var(--rose);border-color:var(--rose);color:#2a0009}
+.meter{flex:1;height:10px;border-radius:5px;background:var(--ink);border:1px solid var(--edge);overflow:hidden;min-width:80px}
+.meter b{display:block;height:100%;width:0;background:#62e08a}
+.pop select.field{padding:6px 8px;width:190px;text-transform:none;letter-spacing:0;color:var(--paper);font-size:13px}
+.take{display:grid;gap:8px;padding:12px;border:1px solid var(--edge);border-radius:10px}
+.take audio{width:100%}
 .pad{padding:16px;display:grid;gap:14px;justify-items:center;margin:auto 0}
 .pad .slots span{width:48px;height:62px;font-size:30px}
 .keys{display:grid;grid-template-columns:repeat(3,72px);gap:8px}
@@ -293,7 +306,7 @@ button{cursor:pointer}
         <div class="empty" id="bookEmpty" hidden>No songs match. Try another word, or add songs.</div>
       </div>
       <div class="pane" id="pane-queue" role="tabpanel" aria-labelledby="tab-queue">
-        <div class="qhead"><label for="autoNext"><input type="checkbox" id="autoNext" checked> Play the next song automatically</label><button class="btn ghost" id="qClear" type="button">Clear</button></div>
+        <div class="qhead"><label for="autoNext"><input type="checkbox" id="autoNext" checked> Play the next song automatically</label><button class="btn" id="btnTakes" type="button" hidden>Replays</button><button class="btn ghost" id="qClear" type="button">Clear</button></div>
         <ul class="songs" id="queueList"></ul>
         <div class="empty" id="queueEmpty">No songs reserved. Pick one from the songbook or type its number.</div>
       </div>
@@ -490,8 +503,9 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
     <div class="setrow"><span class="cap">Size</span><div class="dial"><button class="icon small" id="sizeDown" type="button" aria-label="Smaller lyrics"><svg><use href="#i-down"/></svg></button><output id="sizeOut">100%</output><button class="icon small" id="sizeUp" type="button" aria-label="Larger lyrics"><svg><use href="#i-up"/></svg></button></div></div>
     <div class="setrow"><span class="cap">Colour</span><div class="seg wrap" id="setColour"></div></div>
     <h3>Singing</h3>
-    <div class="setrow"><span class="cap">Score after a song</span><div class="seg" id="setScore"></div><span style="color:var(--mute);font-size:13px">A score for fun. It does not listen to your singing.</span></div>
+    <div class="setrow"><span class="cap">Score after a song</span><div class="seg" id="setScore"></div><span id="setScoreNote" style="color:var(--mute);font-size:13px;flex:1 1 220px"></span></div>
     <div class="setrow"><span class="cap">Cheer sound</span><div class="seg" id="setCheer"></div></div>
+    <div class="setrow" id="setRecordRow"><span class="cap">Keep replays</span><div class="seg" id="setRecord"></div><span style="color:var(--mute);font-size:13px;flex:1 1 220px">Records the song with your voice while the microphone is on. The last three are kept until you close the app.</span></div>
     <div class="setrow"><span class="cap">Count-in</span><div class="seg" id="setCount"></div></div>
     <h3>Screen</h3>
     <div class="setrow"><span class="cap">App colours</span><div class="seg wrap" id="setSkin"></div></div>
@@ -502,6 +516,15 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
       <input id="bgFile" type="file" multiple hidden accept="image/*,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm">
       <div class="thumbs" id="bgList"></div>
     </div>
+  </div>
+</div>
+
+<!-- Replays -->
+<div class="veil" id="dlgTakes" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="takesH">
+    <div class="head"><h2 id="takesH">Replays</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <p>The last three songs sung with the microphone on. They are gone when you close the app, so save the ones you want to keep.</p>
+    <div id="takeList" style="display:grid;gap:10px"></div>
   </div>
 </div>
 
@@ -526,6 +549,18 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
   <label class="slide" id="guideWrap" for="guide">Melody guide <input id="guide" type="range" min="0" max="100" value="100"><output id="guideOut">100%</output></label>
   <label class="slide" for="mixOthers">Others <input id="mixOthers" type="range" min="0" max="100" value="100"><output id="mixOthersOut">100%</output></label>
   <div class="row" style="justify-content:space-between"><span class="cap">Echo</span><div class="seg" id="echoSeg"></div></div>
+  <div id="micBox" style="display:grid;gap:10px">
+    <h3>Microphone</h3>
+    <div class="row" style="flex-wrap:nowrap"><button class="btn" id="micToggle" type="button">Turn the microphone on</button><div class="meter" id="micMeter" title="Microphone level"><b></b></div></div>
+    <p id="micMsg">Used for a real score and for replays. Your voice is not uploaded anywhere.</p>
+    <div id="micMore" style="display:grid;gap:10px" hidden>
+      <label class="slide" for="micPick">Use <select class="field" id="micPick"></select></label>
+      <label class="slide" for="micLevel">Mic level <input id="micLevel" type="range" min="0" max="200" value="100"><output id="micLevelOut">100%</output></label>
+      <div class="row" style="justify-content:space-between"><span class="cap">Echo on the voice</span><div class="seg" id="micEcho"></div></div>
+      <div class="row" style="justify-content:space-between"><span class="cap">Voice on the speakers</span><div class="seg" id="micMon"></div></div>
+      <p>Put your voice on the speakers only with a hand-held or headset microphone. A laptop's built-in microphone will howl.</p>
+    </div>
+  </div>
   <h3>Instruments in this song</h3>
   <div id="chList"></div>
   <p id="soundInfo"></p>
@@ -536,6 +571,7 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
 <script src="vendor/webaudio-tinysynth.min.js"></script>
 <script src="spessa.min.js"></script>
 <script src="engine.js"></script>
+<script src="mic.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

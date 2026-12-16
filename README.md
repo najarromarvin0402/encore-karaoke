@@ -14,7 +14,8 @@ A home karaoke player that runs in the browser and installs as an app on a PC, p
 - Includes a song maker: paste the lyrics, then tap them in time with the music.
 - Keeps favorites, a history of what you sang, and playlists.
 - Has a mixer for MIDI and KAR songs: bass guitar, drums, melody guide and the rest of the band, echo, and a fader with mute and solo for every instrument.
-- Shows a score for fun after each song, with a cheer.
+- Shows a score after each song: for fun, or a real one from your microphone that checks your pitch against the melody of MIDI and KAR songs.
+- Microphone level and echo, your voice on the speakers, and replays of the last three songs you sang.
 - Lets you choose the lyric font, size and colours, the count-in, the app colours, and your own pictures or videos behind the lyrics.
 
 Songs you add stay on your device. Nothing is uploaded.

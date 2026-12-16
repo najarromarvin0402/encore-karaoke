@@ -466,6 +466,17 @@
       if (e.a === 91) { this.cc91[ch] = e.b; Sound.voice.send([e.st, 91, this._echo(ch)], at); return true; }
       return false;
     }
+    guideNotes() {                            // the melody as [{t0, t1, n}], for scoring a singer against it
+      const out = [], open = new Map();
+      if (!this.midi || this.guideCh < 0) return out;
+      for (const e of this.midi.events) {
+        if ((e.st & 15) !== this.guideCh) continue;
+        const hi = e.st & 0xf0;
+        if (hi === 0x90) { if (!open.has(e.a)) open.set(e.a, e.t); }
+        else if (hi === 0x80 && open.has(e.a)) { const t0 = open.get(e.a); open.delete(e.a); if (e.t - t0 > 0.08) out.push({ t0, t1: e.t, n: e.a }); }
+      }
+      return out.sort((x, y) => x.t0 - y.t0);
+    }
     _mixNow() { if (this.state === 'playing') this._applyMix(Math.max(Sound.ctx.currentTime, this.aCtx)); }
     setMix(m) { Object.assign(this.mix, m); this._mixNow(); }
     setEcho(mode) { this.echo = mode; this._mixNow(); }

@@ -61,7 +61,11 @@
   };
   /* choices made in Settings and the Mixer; old saved values keep working because missing ones fall back to these */
   const P = Object.assign({ font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
-    mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal' }, LS.get('prefs', {}));
+    mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal', record: false, micWanted: false, micEcho: 'light', micLevel: 100, micMonitor: false, micDevice: '' }, LS.get('prefs', {}));
+  if (P.score === true) P.score = 'fun'; else if (P.score === false) P.score = 'off';      // older saved choice was on or off
+  if (!['fun', 'mic', 'off'].includes(P.score)) P.score = 'fun';
+  const Mic = window.Mic;
+  const MIC_OK = !!(Mic && Mic.supported());
   const setPref = (k, v) => { P[k] = v; LS.set('prefs', P); };
   const midiP = new E.MidiPlayer();
   const mediaP = new E.MediaPlayer($('media'));
@@ -161,7 +165,7 @@
     if (!ok && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song. It stays until you close the page.'); }
   }
   const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName'];
+  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes'];
   const dialogOpen = () => DIALOGS.some((id) => !$(id).hidden);
 
   /* ---------- stage ---------- */
@@ -280,6 +284,8 @@
     clearSlots();
     $('tapstart').hidden = true; $('interlude').hidden = true; showCount(null);
     S.scoring = false; $('btnSkip').hidden = true;
+    if (S.cur) finishTake(S.cur);
+    Scorer.stop();
     $('seekFill').style.width = '0%';
     $('playIcon').setAttribute('href', '#i-play');
   }
@@ -373,6 +379,10 @@
     renderAll();
     if (!$('soundPop').hidden) renderChannels();
     await tryPlay();
+    if (S.cur !== song) return;
+    if (MIC_OK && P.micWanted && !Mic.on) { try { await micOn(true); } catch (e) {} }
+    Scorer.begin();
+    if (P.record && Mic && Mic.on) Mic.recStart();
     song.sung = (song.sung || 0) + 1; save(song);
   }
 
@@ -384,9 +394,9 @@
       if (!snd.ctx || snd.ctx.state !== 'running') return;
       const ctx = snd.ctx, dur = 2.2 + ((score - 70) / 30) * 1.6, n = Math.floor(ctx.sampleRate * dur);
       const buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
-      const claps = Math.floor(dur * (14 + (score - 70) * 1.2));
+      const claps = Math.floor(dur * (45 + (score - 70) * 3));
       for (let c = 0; c < claps; c++) {
-        const start = Math.floor(Math.random() * (n - 2000)), len = 500 + Math.floor(Math.random() * 900), amp = 0.25 + Math.random() * 0.5;
+        const start = Math.floor(Math.random() * (n - 2000)), len = 500 + Math.floor(Math.random() * 900), amp = 0.15 + Math.random() * 0.35;
         for (let i = 0; i < len; i++) d[start + i] += (Math.random() * 2 - 1) * amp * Math.exp(-i / (len * 0.22));
       }
       for (let i = 0; i < n; i++) { const t = i / n; d[i] *= Math.min(1, t * 8) * Math.min(1, (1 - t) * 2.5); }
@@ -406,9 +416,23 @@
   function showScore(song, then) {
     S.scoring = true;
     offerSkip(null); showCount(null); $('interlude').hidden = true; clearSlots();
-    const score = Math.round(70 + 30 * Math.pow(Math.random(), 0.55));
-    $('scSong').textContent = song.num + ' · ' + song.title; $('scWord').textContent = ''; $('scNum').textContent = '0';
+    const heard = Scorer.end();
+    const real = P.score === 'mic' && heard && heard.heard;
+    const silent = P.score === 'mic' && heard && !heard.heard;
+    const score = real ? heard.score : Math.round(70 + 30 * Math.pow(Math.random(), 0.55));
+    const pct = (x) => Math.round(x * 100) + '%';
+    $('scNote').textContent = real ? (heard.pitch ? 'From your microphone: you sang ' + pct(Math.min(1, heard.cov)) + ' of the notes, and ' + pct(heard.acc) + ' of your singing was on pitch.'
+        : 'From your microphone: you sang through ' + pct(Math.min(1, heard.cov)) + ' of the lines. This song has no melody track to check your pitch against.')
+      : silent ? 'Check that the microphone is on and its level moves in the Mixer.'
+      : P.score === 'mic' ? (Mic && Mic.on ? 'There was too little singing to measure in this song, so this score is for fun.' : 'The microphone is off, so this score is for fun.')
+      : 'A score for fun';
+    $('scSong').textContent = song.num + ' · ' + song.title; $('scWord').textContent = ''; $('scNum').textContent = silent ? '–' : '0';
     setMode('score');
+    if (silent) {
+      $('scWord').textContent = 'No singing heard';
+      clearTimeout(S.endTimer); S.endTimer = setTimeout(then, 6200);
+      return;
+    }
     const t0 = performance.now();
     (function tick() {
       if (!S.scoring) return;
@@ -426,14 +450,15 @@
     const song = S.cur;
     const go = () => { if (S.queue.length && S.autoNext) playNext(); else toIdle(); };
     clearTimeout(S.endTimer);
-    if (P.score && song) S.endTimer = setTimeout(() => { if (S.cur === song) showScore(song, go); }, 600);
+    finishTake(song);
+    if (P.score !== 'off' && song) S.endTimer = setTimeout(() => { if (S.cur === song) showScore(song, go); }, 600);
     else S.endTimer = setTimeout(go, 2200);
   }
   function nextPressed() {                   // Next after the last line still earns the score
     if (!S.queue.length && !S.cur) { toast('The queue is empty.'); return; }
     const p = S.player, song = S.cur;
-    if (P.score && song && p && !S.scoring && S.lines.length && p.kind !== 'yt' && p.time - (song.offset || 0) > S.lines[S.lines.length - 1].t1) {
-      p.onend = null; p.pause();
+    if (P.score !== 'off' && song && p && !S.scoring && S.lines.length && p.kind !== 'yt' && p.time - (song.offset || 0) > S.lines[S.lines.length - 1].t1) {
+      p.onend = null; p.pause(); finishTake(song);
       showScore(song, () => playNext());
       return;
     }
@@ -636,7 +661,7 @@
   $('btnSound').addEventListener('click', (e) => {
     const pop = $('soundPop');
     if (!pop.hidden) { closeSound(); return; }
-    renderSound(); renderMixer();
+    renderSound(); renderMixer(); renderMic();
     pop.hidden = false; e.currentTarget.setAttribute('aria-expanded', 'true');
     const r = e.currentTarget.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
@@ -1143,6 +1168,130 @@
     navigator.clipboard.writeText(M.lrc).then(() => toast('Copied. Paste it into a file named like the music, ending in .lrc.'), fail);
   });
 
+  /* ---------- microphone: real score, level, echo, replays ---------- */
+  const Scorer = {
+    timer: null, f: null, ref: null, ri: 0,
+    begin() {
+      this.stop();
+      const p = S.player;
+      if (!p || p.kind === 'yt') return;
+      this.ref = p.kind === 'midi' && p.hasGuide ? p.guideNotes() : null;
+      if (this.ref && this.ref.length < 8) this.ref = null;
+      this.f = { note: 0, sung: 0, hit: 0 }; this.ri = 0;
+      this.timer = setInterval(() => this.sample(), 70);
+    },
+    stop() { clearInterval(this.timer); this.timer = null; $('pitchDot').hidden = true; },
+    sample() {
+      const p = S.player, dot = $('pitchDot');
+      if (!p || p.state !== 'playing' || !Mic || !Mic.on || S.scoring || !this.f) { if (!dot.hidden) dot.hidden = true; return; }
+      const t = p.time - 0.1;                 // sound takes a moment to reach the singer and come back
+      let active = false, target = null;
+      if (this.ref) {
+        const R = this.ref;
+        let i = this.ri;
+        if (i > 0 && t < R[i - 1].t0) i = 0;
+        while (i < R.length && R[i].t1 < t) i++;
+        this.ri = i;
+        if (i < R.length && R[i].t0 <= t) { active = true; target = R[i].n + S.key; }
+      } else if (S.lines.length) {
+        const lt = t - ((S.cur && S.cur.offset) || 0);
+        for (let k = Math.max(0, S.li - 1); k <= Math.min(S.lines.length - 1, S.li + 1); k++) if (lt >= S.lines[k].t0 - 0.2 && lt <= S.lines[k].t1 + 0.3) { active = true; break; }
+      }
+      const r = Mic.read();
+      const voiced = !!(r && r.hz > 0 && r.clarity >= 0.6);
+      let hit = false;
+      if (voiced) {
+        if (target == null) hit = r.clarity >= 0.85;
+        else { let d = (((69 + 12 * Math.log2(r.hz / 440) - target) % 12) + 12) % 12; if (d > 6) d -= 12; hit = Math.abs(d) <= 1.2; }   // any octave counts
+      }
+      const show = P.score === 'mic' && !!this.ref;
+      if (dot.hidden === show) dot.hidden = !show;
+      if (show) dot.classList.toggle('hit', active && hit);
+      if (!active) return;
+      this.f.note++;
+      if (voiced) { this.f.sung++; if (hit) this.f.hit++; }
+    },
+    end() {
+      this.stop();
+      const f = this.f; this.f = null;
+      if (!f || !Mic || !Mic.on || f.note < 25) return null;
+      const cov = f.sung / f.note;
+      if (cov < 0.06) return { heard: false };
+      const acc = f.hit / Math.max(1, f.sung), pitch = !!this.ref;
+      const raw = pitch ? 35 + 65 * (0.35 * Math.min(1, cov / 0.75) + 0.65 * acc) : 45 + 50 * (0.7 * Math.min(1, cov / 0.7) + 0.3 * acc);
+      return { heard: true, score: Math.max(1, Math.min(100, Math.round(raw))), cov, acc, pitch };
+    },
+  };
+
+  S.takes = [];
+  function finishTake(song) {
+    if (!Mic || !Mic.rec) return;
+    const voiceOnly = !!(S.player && S.player.kind === 'yt');
+    Mic.recStop().then((t) => {
+      if (!t || t.seconds < 15 || !t.blob.size) return;
+      S.takes.unshift({ id: uid(), title: song.title, num: song.num, blob: t.blob, url: URL.createObjectURL(t.blob), seconds: t.seconds, voiceOnly });
+      for (const old of S.takes.splice(3)) URL.revokeObjectURL(old.url);
+      renderTakes();
+    });
+  }
+  function renderTakes() {
+    $('btnTakes').hidden = !S.takes.length;
+    $('btnTakes').textContent = 'Replays (' + S.takes.length + ')';
+    const box = $('takeList');
+    box.textContent = '';
+    if (!S.takes.length) { box.appendChild(el('p', '', 'No replays yet. Turn on Keep replays in Settings and sing with the microphone on.')); return; }
+    for (const t of S.takes) {
+      const card = el('div', 'take');
+      card.appendChild(el('b', '', t.num + ' · ' + t.title + '  (' + fmt(t.seconds) + ')' + (t.voiceOnly ? '  voice only' : '')));
+      const a = document.createElement('audio'); a.controls = true; a.preload = 'metadata'; a.src = t.url;
+      const row = el('div', 'row');
+      const ext = /mp4/.test(t.blob.type) ? 'm4a' : /ogg/.test(t.blob.type) ? 'ogg' : 'webm';
+      const dl = el('a', 'btn', 'Save to this device'); dl.href = t.url; dl.download = (t.num + ' ' + t.title).replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() + '.' + ext;
+      dl.style.textDecoration = 'none';
+      const del = el('button', 'btn ghost', 'Delete'); del.type = 'button';
+      del.addEventListener('click', () => { a.pause(); URL.revokeObjectURL(t.url); S.takes = S.takes.filter((x) => x !== t); renderTakes(); });
+      row.append(dl, del); card.append(a, row); box.appendChild(card);
+    }
+  }
+  $('btnTakes').addEventListener('click', () => { renderTakes(); openDialog('dlgTakes'); });
+
+  let meterTimer = null;
+  async function micOn(quiet) {
+    Mic.monitor = P.micMonitor; Mic.echo = P.micEcho; Mic.level = P.micLevel / 100; Mic.deviceId = P.micDevice;
+    try { await Mic.start(); }
+    catch (e) { if (!quiet) $('micMsg').textContent = e.message; renderMic(); throw e; }
+    setPref('micWanted', true);
+    renderMic();
+  }
+  function micOff() { finishTake(S.cur || { title: '', num: '' }); Mic.stop(); setPref('micWanted', false); renderMic(); }
+  async function renderMic() {
+    if (!MIC_OK || !WEB) { $('micBox').hidden = true; $('btnMic').hidden = true; if ($('setRecordRow')) $('setRecordRow').hidden = true; return; }
+    const on = Mic.on;
+    $('btnMic').hidden = false; $('btnMic').setAttribute('aria-pressed', String(on));
+    $('micToggle').textContent = on ? 'Turn the microphone off' : 'Turn the microphone on';
+    $('micMore').hidden = !on;
+    if (on) $('micMsg').textContent = 'The microphone is on. Sing or talk: the bar should move.';
+    $('micLevel').value = P.micLevel; $('micLevelOut').textContent = P.micLevel + '%';
+    seg('micEcho', [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], () => P.micEcho, (v) => { setPref('micEcho', v); Mic.echo = v; Mic.apply(); });
+    seg('micMon', [[false, 'Off'], [true, 'On']], () => P.micMonitor, async (v) => { setPref('micMonitor', v); Mic.monitor = v; try { await Mic.restart(); } catch (e) { $('micMsg').textContent = e.message; } renderMic(); });
+    clearInterval(meterTimer); meterTimer = null;
+    const bar = $('micMeter').firstElementChild;
+    bar.style.width = '0%';
+    if (on) meterTimer = setInterval(() => { if ($('soundPop').hidden) return; bar.style.width = Math.min(100, Math.round(Math.sqrt(Mic.volume()) * 140)) + '%'; }, 80);
+    if (on) {
+      const pick = $('micPick'), list = await Mic.devices();
+      pick.textContent = '';
+      const current = Mic.stream && Mic.stream.getAudioTracks()[0] ? Mic.stream.getAudioTracks()[0].getSettings().deviceId : '';
+      list.forEach((d, i) => { const o = el('option', '', d.label || 'Microphone ' + (i + 1)); o.value = d.deviceId; o.selected = d.deviceId === current; pick.appendChild(o); });
+    }
+  }
+  if (MIC_OK) {
+    $('micToggle').addEventListener('click', () => { if (Mic.on) micOff(); else micOn(false).catch(() => {}); });
+    $('btnMic').addEventListener('click', () => { if (Mic.on) micOff(); else micOn(false).catch((e) => toast(e.message)); });
+    $('micLevel').addEventListener('input', (e) => { setPref('micLevel', +e.target.value); $('micLevelOut').textContent = e.target.value + '%'; Mic.level = e.target.value / 100; Mic.apply(); });
+    $('micPick').addEventListener('change', async (e) => { setPref('micDevice', e.target.value); Mic.deviceId = e.target.value; try { await Mic.restart(); } catch (x) { $('micMsg').textContent = x.message; } renderMic(); });
+  }
+
   /* ---------- songbook filters and playlists ---------- */
   $('chips').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1255,7 +1404,10 @@
   function renderSettings() {
     seg('setFont', FONTS.map((x) => [x[0], x[1]]), ...pick('font'));
     seg('setColour', COLOURS.map((x) => [x[0], x[1]]), ...pick('colour'));
-    seg('setScore', [[true, 'On'], [false, 'Off']], ...pick('score'));
+    seg('setScore', MIC_OK && WEB ? [['fun', 'For fun'], ['mic', 'Microphone'], ['off', 'Off']] : [['fun', 'For fun'], ['off', 'Off']], () => P.score, (v) => { setPref('score', v); renderSettings(); });
+    $('setScoreNote').textContent = P.score === 'mic' ? 'Listens to your singing. On MIDI and KAR songs it checks your pitch against the melody. Turn the microphone on in the Mixer.'
+      : P.score === 'fun' ? 'A score for fun. It does not listen to your singing.' : '';
+    if ($('setRecord')) seg('setRecord', [[true, 'On'], [false, 'Off']], ...pick('record'));
     seg('setCheer', [[true, 'On'], [false, 'Off']], ...pick('cheer'));
     seg('setCount', [['dots', 'Dots'], ['numbers', '3 2 1'], ['off', 'Off']], ...pick('count'));
     seg('setSkin', SKINS, ...pick('skin'));
@@ -1339,7 +1491,7 @@
     renderAll();
     requestAnimationFrame(frame);
     E.setTone(S.bass, S.treble); renderSound();
-    applyPrefs(); BG.load();
+    applyPrefs(); BG.load(); renderMic(); renderTakes();
     try { E.loadVoice().then(renderSound, renderSound); renderSound(); } catch (e) {}
   })();
 
