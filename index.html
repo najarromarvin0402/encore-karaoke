@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encore Karaoke</title>
+<meta name="claude:search" content="A home karaoke player that runs in the browser. Add your own MIDI, KAR, MP3 and video files, give every song a five-digit number, reserve songs into a queue and sing along as the lyrics change colour, with key and tempo controls. Includes a song maker for pasting lyrics and tapping them into time with the music. Also called a videoke or sing-along machine.">
+<meta name="theme-color" content="#0e1a22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script>window.ENCORE = { standalone: true };</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Figtree:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a lit stage on the left that owns the screen, a songbook rail on the right, one transport strip under the stage. */
+:root{
+  color-scheme:dark;
+  --ink:#0e1a22; --deck:#14252e; --rail:#1c323d; --edge:#2c4957; --paper:#f4efe4; --mute:#9db2ba;
+  --gold:#ffb82e; --rose:#ff5c7a; --stage:#081118;
+  --display:"Unbounded","Trebuchet MS",sans-serif; --body:"Figtree","Segoe UI",system-ui,sans-serif; --lyric:"Baloo 2","Figtree","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--ink);color:var(--paper);font:500 15px/1.45 var(--body);overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 4.5h4.5v15H6zM13.5 4.5H18v15h-4.5z"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M5 4.5h2.5v6.2l10.5-6.2v15L7.500 13.3v6.200H5z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M16.500 4.500H19v15h-2.500v-6.200L6 19.500v-15l10.500 6.200z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 4h6v2.200H6.200V10H4zm10 0h6v6h-2.200V6.200H14zM4 14h2.200v3.800H10V20H4zm13.800 0H20v6h-6v-2.200h3.800z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 6l7 8h-14z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 18l-7-8h14z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.400 5 12 10.600 17.600 5 19 6.400 13.400 12 19 17.600 17.600 19 12 13.400 6.400 19 5 17.600 10.600 12 5 6.400z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.500" cy="12" r="2"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3.500 3.500 0 0 0-3.500 3.500v5a3.500 3.500 0 0 0 7 0v-5A3.500 3.500 0 0 0 12 3zM6 11.500a6 6 0 0 0 4.900 5.900V20H8v2h8v-2h-2.900v-2.600A6 6 0 0 0 18 11.500h-2a4 4 0 0 1-8 0z"/></symbol>
+</svg>
+
+<style>
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.bar{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--edge);background:var(--deck);flex-wrap:wrap;--claude-color:var(--paper);--claude-background:var(--rail)}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;font:700 15px/1 var(--display);letter-spacing:.02em}
+.brand svg{width:26px;height:26px;fill:var(--gold)}
+.brand small{font:500 12px/1 var(--body);color:var(--mute);letter-spacing:0}
+.btn{border:1px solid var(--edge);background:var(--rail);border-radius:8px;padding:8px 14px;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--mute)}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.btn.hot{background:var(--rose);border-color:var(--rose);color:#2a0009}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.icon{width:38px;height:38px;display:inline-grid;place-items:center;border-radius:8px;border:1px solid var(--edge);background:var(--rail);padding:0;flex:none}
+.icon svg{width:18px;height:18px;fill:currentColor}
+.icon:hover{border-color:var(--mute)}
+.icon.small{width:30px;height:30px}.icon.small svg{width:14px;height:14px}
+</style>
+<div id="app">
+<header class="bar">
+  <div class="brand"><svg><use href="#i-mic"/></svg><span>Encore <small>home karaoke</small></span></div>
+  <button class="btn primary" id="btnAdd" type="button">Add songs</button>
+  <button class="btn" id="btnMake" type="button">Make a song</button>
+  <button class="btn" id="btnInstall" type="button" hidden>Install as app</button>
+</header>
+
+<style>
+.floor{display:grid;grid-template-columns:minmax(0,1fr) 390px;min-height:0}
+.stagecol{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0;background:var(--stage)}
+.stage{position:relative;overflow:hidden;min-height:0;container-type:size;background:
+  radial-gradient(120% 90% at 50% 115%,#1d4152 0%,transparent 62%),
+  radial-gradient(60% 50% at 12% -10%,rgba(255,184,46,.16),transparent 70%),
+  radial-gradient(60% 50% at 88% -10%,rgba(255,92,122,.14),transparent 70%),var(--stage)}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;opacity:0;pointer-events:none}
+.stage[data-mode="video"] video{opacity:1}
+.layer{position:absolute;inset:0;display:none}
+.stage[data-mode="idle"] .idle,.stage[data-mode="title"] .titlecard,.stage[data-mode="lyrics"] .lyrics,.stage[data-mode="link"] .linkcard{display:flex}
+.stage[data-mode="yt"] .ytlayer{display:block;background:#000}
+.ytlayer iframe,.ytlayer #ytPlayer{position:absolute;inset:0;width:100%;height:100%;border:0}
+
+.idle{flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,2.400vh,22px);padding:24px;text-align:center}
+.idle h1{margin:0;font:700 clamp(20px,3.400vw,40px)/1.15 var(--display);text-wrap:balance}
+.idle p{margin:0;color:var(--mute);max-width:46ch}
+.slots{display:flex;gap:clamp(6px,1vw,12px)}
+.slots span{width:clamp(38px,6vw,70px);height:clamp(52px,8.200vw,96px);display:grid;place-items:center;border-radius:10px;border:2px solid var(--edge);background:rgba(20,37,46,.8);font:700 clamp(24px,4.400vw,52px)/1 var(--display);font-variant-numeric:tabular-nums}
+.slots span.on{border-color:var(--gold);color:var(--gold)}
+.match{min-height:1.5em;font-weight:600;font-size:clamp(15px,1.800vw,22px)}
+.match.none{color:var(--rose)}
+
+.titlecard{flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center}
+.titlecard .num,.linkcard .num{font:700 clamp(14px,1.800vw,22px)/1 var(--display);color:var(--gold);letter-spacing:.12em;font-variant-numeric:tabular-nums}
+.titlecard h2{margin:0;font:800 clamp(28px,5.400vw,76px)/1.05 var(--lyric);text-wrap:balance}
+.titlecard .by{font-size:clamp(15px,2vw,26px);color:var(--mute)}
+.titlecard .note{margin-top:14px;color:var(--mute);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+
+.lyrics{flex-direction:column;justify-content:center;gap:clamp(8px,3vh,34px);padding:4% 4% 7%}
+.slot{min-height:1.25em;font:800 clamp(22px,5vw,84px)/1.25 var(--lyric);font-size:clamp(22px,min(7.6cqw,17cqh),130px);white-space:pre;display:flex}
+.slot.a{justify-content:flex-start}.slot.b{justify-content:flex-end}
+.line{position:relative;display:inline-block;transform-origin:left center}
+.slot.b .line{transform-origin:right center}
+.line .base{color:var(--paper);-webkit-text-stroke:.14em #04090d;paint-order:stroke fill;text-shadow:0 .06em .12em rgba(0,0,0,.6)}
+.line .fill{position:absolute;left:0;top:0;color:var(--gold);-webkit-text-stroke:.14em #3a1d00;paint-order:stroke fill;clip-path:inset(-30% 100% -30% -5%);will-change:clip-path}
+.count{position:absolute;left:4%;top:5%;display:flex;gap:.4em;font-size:clamp(14px,2.200vw,30px)}
+.count i{width:1em;height:1em;border-radius:50%;background:var(--gold);box-shadow:0 0 0 .18em #04090d}
+.count i.off{background:transparent;box-shadow:inset 0 0 0 .12em var(--edge)}
+.interlude{position:absolute;left:0;right:0;bottom:16%;text-align:center;color:var(--mute);font-weight:600;font-size:clamp(14px,1.800vw,22px)}
+
+.linkcard{flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.linkcard h2{margin:0;font:800 clamp(24px,4vw,54px)/1.1 var(--lyric);text-wrap:balance}
+.linkcard p{margin:0;color:var(--mute);max-width:52ch}
+.linkcard a.btn{text-decoration:none;font-size:17px;padding:12px 20px}
+
+.entry{position:absolute;right:3%;top:5%;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+.entry .digits{font:700 clamp(20px,3vw,40px)/1 var(--display);letter-spacing:.14em;color:var(--gold);background:rgba(4,9,13,.82);border:2px solid var(--gold);border-radius:10px;padding:8px 14px;font-variant-numeric:tabular-nums}
+.entry .who{background:rgba(4,9,13,.82);border-radius:8px;padding:4px 10px;font-weight:600;max-width:46vw;overflow-wrap:anywhere;text-align:right}
+.upnext{position:absolute;left:0;right:0;bottom:0;padding:8px 4%;background:linear-gradient(transparent,rgba(4,9,13,.86));color:var(--mute);font-weight:600;font-size:clamp(12px,1.400vw,17px);overflow-wrap:anywhere}
+.upnext b{color:var(--paper)}
+.tapstart{position:absolute;inset:0;margin:auto;width:max-content;height:max-content;font-size:20px;padding:16px 26px;z-index:3}
+
+.transport{display:flex;align-items:center;gap:10px 14px;padding:10px 16px;background:var(--deck);border-top:1px solid var(--edge);flex-wrap:wrap}
+.now{min-width:0;flex:1 1 170px}
+.now b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now span{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.seek{flex:1 1 100%;order:-1;height:16px;display:grid;align-items:center;cursor:pointer}
+.seek i{display:block;height:5px;border-radius:3px;background:var(--rail);overflow:hidden}
+.seek i b{display:block;height:100%;width:0;background:var(--gold)}
+.group{display:flex;align-items:center;gap:6px}
+.dial{display:flex;align-items:center;gap:4px;border:1px solid var(--edge);border-radius:8px;padding:3px 4px 3px 10px;background:var(--ink)}
+.dial label{color:var(--mute);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.dial output{min-width:3.400em;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.dial .icon{border:0;background:var(--rail)}
+.dial.off{opacity:.45}
+.slide{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.slide input{width:86px;accent-color:var(--gold)}
+</style>
+<main class="floor">
+  <section class="stagecol" id="stagecol">
+    <div class="stage" id="stage" data-mode="idle">
+      <video id="media" playsinline preload="auto"></video>
+      <div class="layer idle">
+        <h1>Type a song number</h1>
+        <div class="slots" id="idleSlots"><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="match" id="idleMatch"></div>
+        <p id="idleHint">Use your keyboard or the number pad, then press Enter. Two practice songs are ready: 10001 and 10002.</p>
+      </div>
+      <div class="layer titlecard">
+        <div class="num" id="tcNum"></div>
+        <h2 id="tcTitle"></h2>
+        <div class="by" id="tcBy"></div>
+        <div class="note" id="tcNote" hidden><span>This song has no lyrics yet.</span><button class="btn" id="tcAddLyrics" type="button">Add lyrics</button></div>
+      </div>
+      <div class="layer lyrics">
+        <div class="slot a" id="slotA"></div>
+        <div class="slot b" id="slotB"></div>
+      </div>
+      <div class="count" id="count" hidden></div>
+      <div class="interlude" id="interlude" hidden>♪ music ♪</div>
+      <div class="layer ytlayer"><div id="ytPlayer"></div></div>
+      <div class="layer linkcard">
+        <div class="num" id="lkNum"></div>
+        <h2 id="lkTitle"></h2>
+        <p id="lkWhy">This video cannot play inside the app, so it opens on YouTube in your browser. Come back here when you finish.</p>
+        <a class="btn primary" id="lkOpen" href="https://www.youtube.com/" target="_blank" rel="noopener">Open on YouTube</a>
+        <button class="btn" id="lkDone" type="button">Finished, next song</button>
+      </div>
+      <div class="entry" id="entry" hidden><div class="digits" id="entryDigits"></div><div class="who" id="entryWho"></div></div>
+      <div class="upnext" id="upnext" hidden></div>
+      <button class="btn primary tapstart" id="tapstart" type="button" hidden>Tap to start the music</button>
+    </div>
+    <div class="transport">
+      <div class="seek" id="seek" role="slider" aria-label="Song position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><i><b id="seekFill"></b></i></div>
+      <div class="group">
+        <button class="icon" id="btnRestart" type="button" title="Start the song again (R)" aria-label="Start the song again"><svg><use href="#i-restart"/></svg></button>
+        <button class="icon" id="btnPlay" type="button" title="Play or pause (Space)" aria-label="Play or pause"><svg><use id="playIcon" href="#i-play"/></svg></button>
+        <button class="icon" id="btnStop" type="button" title="Stop this song" aria-label="Stop this song"><svg><use href="#i-stop"/></svg></button>
+        <button class="icon" id="btnNext" type="button" title="Next song in the queue (N)" aria-label="Next song in the queue"><svg><use href="#i-next"/></svg></button>
+        <button class="icon" id="btnFull" type="button" title="Full screen (F)" aria-label="Full screen"><svg><use href="#i-full"/></svg></button>
+      </div>
+      <div class="now"><b id="nowTitle">Nothing playing</b><span id="nowTime">0:00 / 0:00</span></div>
+      <div class="dial" id="dialKey"><label for="keyOut">Key</label>
+        <button class="icon small" id="keyDown" type="button" aria-label="Lower the key"><svg><use href="#i-down"/></svg></button>
+        <output id="keyOut">0</output>
+        <button class="icon small" id="keyUp" type="button" aria-label="Raise the key"><svg><use href="#i-up"/></svg></button>
+      </div>
+      <div class="dial" id="dialTempo"><label for="tempoOut">Tempo</label>
+        <button class="icon small" id="tempoDown" type="button" aria-label="Slower"><svg><use href="#i-down"/></svg></button>
+        <output id="tempoOut">100%</output>
+        <button class="icon small" id="tempoUp" type="button" aria-label="Faster"><svg><use href="#i-up"/></svg></button>
+      </div>
+      <label class="slide" for="volume">Volume <input id="volume" type="range" min="0" max="100" value="80"></label>
+      <button class="btn" id="btnSound" type="button" aria-expanded="false" aria-controls="soundPop">Sound</button>
+    </div>
+  </section>
+
+<style>
+.panel{display:grid;grid-template-rows:auto minmax(0,1fr);border-left:1px solid var(--edge);background:var(--deck);min-height:0;min-width:0}
+.tabs{display:flex;border-bottom:1px solid var(--edge)}
+.tabs button{flex:1;border:0;background:none;padding:12px 6px;font-weight:700;color:var(--mute);border-bottom:3px solid transparent}
+.tabs button[aria-selected="true"]{color:var(--paper);border-bottom-color:var(--gold)}
+.tabs .badge{display:inline-block;min-width:1.5em;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--rose);color:#2a0009;font-size:12px}
+.panes{min-height:0;overflow:hidden}
+.pane{display:none;height:100%;min-height:0;overflow:auto;flex-direction:column}
+.pane.on{display:flex}
+.search{position:sticky;top:0;z-index:1;padding:12px;background:var(--deck);border-bottom:1px solid var(--edge);display:flex;gap:8px}
+.field{width:100%;border:1px solid var(--edge);background:var(--ink);border-radius:8px;padding:9px 12px}
+.field::placeholder{color:var(--mute)}
+.songs{list-style:none;margin:0;padding:0}
+.song{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid rgba(44,73,87,.6)}
+.song .n{font:700 13px/1 var(--display);color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:.04em}
+.song .t{min-width:0}
+.song .t b{display:block;overflow-wrap:anywhere;line-height:1.25}
+.song .t span{color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+.tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;border:1px solid var(--edge);font-size:10.500px;font-weight:700;letter-spacing:.06em;color:var(--mute);vertical-align:1px}
+.tag.warn{color:var(--rose);border-color:var(--rose)}
+.song .btn{padding:6px 10px;font-size:13px}
+.song.playing{background:rgba(255,184,46,.09)}
+.empty{padding:28px 18px;color:var(--mute);text-align:center}
+.qhead{padding:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+.qhead label{display:flex;gap:8px;align-items:center;color:var(--mute);font-size:13px}
+.qhead input{accent-color:var(--gold)}
+.pad{padding:16px;display:grid;gap:14px;justify-items:center;margin:auto 0}
+.pad .slots span{width:48px;height:62px;font-size:30px}
+.keys{display:grid;grid-template-columns:repeat(3,72px);gap:8px}
+.keys button{height:58px;border-radius:10px;border:1px solid var(--edge);background:var(--rail);font:700 22px/1 var(--display)}
+.keys button:hover{border-color:var(--mute)}
+.keys button.wide{font:700 14px/1 var(--body)}
+@media (max-width:960px){
+  body{overflow:auto}
+  #app{height:auto;min-height:100%}
+  .floor{grid-template-columns:minmax(0,1fr)}
+  .stage{aspect-ratio:16/9}
+  .panel{border-left:0;border-top:1px solid var(--edge);min-height:420px}
+  .pane{max-height:70vh}
+}
+#stagecol:fullscreen{width:100vw;height:100vh}
+</style>
+  <aside class="panel">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-book" aria-selected="true" data-tab="book">Songbook</button>
+      <button type="button" role="tab" id="tab-queue" aria-selected="false" data-tab="queue">Queue<span class="badge" id="qBadge" hidden>0</span></button>
+      <button type="button" role="tab" id="tab-pad" aria-selected="false" data-tab="pad">Number pad</button>
+    </div>
+    <div class="panes">
+      <div class="pane on" id="pane-book" role="tabpanel" aria-labelledby="tab-book">
+        <div class="search"><input class="field" id="search" type="search" placeholder="Search by title, artist or number" autocomplete="off"></div>
+        <ul class="songs" id="songList"></ul>
+        <div class="empty" id="bookEmpty" hidden>No songs match. Try another word, or add songs.</div>
+      </div>
+      <div class="pane" id="pane-queue" role="tabpanel" aria-labelledby="tab-queue">
+        <div class="qhead"><label for="autoNext"><input type="checkbox" id="autoNext" checked> Play the next song automatically</label><button class="btn ghost" id="qClear" type="button">Clear</button></div>
+        <ul class="songs" id="queueList"></ul>
+        <div class="empty" id="queueEmpty">No songs reserved. Pick one from the songbook or type its number.</div>
+      </div>
+      <div class="pane" id="pane-pad" role="tabpanel" aria-labelledby="tab-pad">
+        <div class="pad">
+          <div class="slots" id="padSlots"><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="match" id="padMatch"></div>
+          <div class="keys" id="padKeys">
+            <button type="button">1</button><button type="button">2</button><button type="button">3</button>
+            <button type="button">4</button><button type="button">5</button><button type="button">6</button>
+            <button type="button">7</button><button type="button">8</button><button type="button">9</button>
+            <button type="button" class="wide" data-k="del">Delete</button><button type="button">0</button><button type="button" class="wide" data-k="ok" style="background:var(--rose);border-color:var(--rose);color:#2a0009">Reserve</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+</div>
+
+<style>
+.veil{position:fixed;inset:0;background:rgba(4,9,13,.72);display:grid;place-items:center;padding:16px;z-index:20;overflow:auto}
+.sheet{width:min(620px,100%);max-height:100%;overflow:auto;background:var(--deck);border:1px solid var(--edge);border-radius:14px;padding:20px;display:grid;gap:14px}
+.sheet.wide{width:min(860px,100%)}
+.sheet h2{margin:0;font:700 18px/1.2 var(--display)}
+.sheet p{margin:0;color:var(--mute)}
+.sheet .head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row.end{justify-content:flex-end}
+.lab{display:grid;gap:5px;font-size:13px;color:var(--mute);font-weight:600;flex:1 1 200px}
+.lab .field{color:var(--paper);font-weight:500;font-size:15px}
+textarea.field{min-height:220px;resize:vertical;line-height:1.5}
+.drop{border:2px dashed var(--edge);border-radius:12px;padding:22px;text-align:center;display:grid;gap:12px;justify-items:center}
+.drop.over{border-color:var(--gold);background:rgba(255,184,46,.07)}
+.hr{height:1px;background:var(--edge)}
+.err{color:var(--rose);font-weight:600}
+.steps{display:flex;gap:6px;flex-wrap:wrap}
+.steps span{padding:4px 10px;border-radius:99px;border:1px solid var(--edge);color:var(--mute);font-size:13px;font-weight:700}
+.steps span.on{border-color:var(--gold);color:var(--gold)}
+.syncbox{background:var(--stage);border:1px solid var(--edge);border-radius:12px;padding:18px;display:grid;gap:8px;min-height:190px;align-content:center}
+.syncbox div{font:700 clamp(17px,2.600vw,26px)/1.3 var(--lyric);color:var(--mute);overflow-wrap:anywhere;min-height:1.3em}
+.syncbox .cur{color:var(--paper);font-size:clamp(22px,3.600vw,36px)}
+.syncbox .cur mark{background:none;color:var(--gold)}
+.syncbox .cur .done{color:var(--gold);opacity:.55}
+.tapbtn{font:700 20px/1 var(--display);padding:22px;border-radius:14px;border:0;background:var(--rose);color:#2a0009;width:100%}
+.tapbtn:active{transform:scale(.99)}
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--ink);padding:8px 12px;font-weight:600;color:var(--mute)}
+.seg button[aria-pressed="true"]{background:var(--gold);color:#1d1400}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--paper);color:#10202a;font-weight:700;padding:10px 16px;border-radius:10px;z-index:40;max-width:min(92vw,560px);text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+.pop{position:fixed;z-index:30;background:var(--rail);border:1px solid var(--edge);border-radius:12px;padding:14px;display:grid;gap:12px;width:300px;max-width:calc(100vw - 16px);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.pop .slide{justify-content:space-between}
+.pop .slide input{width:130px}
+.pop .slide output{min-width:3.2em;text-align:right;color:var(--paper);font-variant-numeric:tabular-nums;text-transform:none;letter-spacing:0}
+.pop p{margin:0;color:var(--mute);font-size:13px}
+.menu{position:fixed;z-index:30;background:var(--rail);border:1px solid var(--edge);border-radius:10px;padding:6px;display:grid;min-width:190px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.menu button{border:0;background:none;text-align:left;padding:9px 10px;border-radius:6px;font-weight:600}
+.menu button:hover{background:var(--deck)}
+.menu button.danger{color:var(--rose)}
+</style>
+
+<!-- Add songs -->
+<div class="veil" id="dlgAdd" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="addH">
+    <div class="head"><h2 id="addH">Add songs</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <div class="drop" id="drop">
+      <p>Drop song files here, or choose them from your computer.</p>
+      <div class="row" style="justify-content:center">
+        <button class="btn primary" id="pickFiles" type="button">Choose files</button>
+        <button class="btn" id="pickFolder" type="button">Choose a folder</button>
+      </div>
+      <p style="font-size:13px">Plays MIDI and KAR songs, MP3, WAV, OGG and M4A music, and MP4 or WebM videos. A lyrics file (.lrc) with the same name as a music file is attached to it.</p>
+      <label class="row" for="autoLyrics" style="font-size:13px;color:var(--mute);justify-content:center"><input type="checkbox" id="autoLyrics" checked style="accent-color:var(--gold)"> Look up timed lyrics online for music files that have none</label>
+      <input id="fileInput" type="file" multiple hidden accept=".kar,.mid,.midi,.rmi,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.opus,.mp4,.webm,.mov,.m4v,.lrc,audio/*,video/*">
+      <input id="folderInput" type="file" webkitdirectory multiple hidden>
+    </div>
+    <div id="addResult" class="err" hidden></div>
+    <div class="hr"></div>
+    <h2 style="font-size:15px">Add a YouTube karaoke video</h2>
+    <p>The song gets a number in your songbook and plays on the stage when its turn comes. It needs the internet.</p>
+    <div class="row">
+      <label class="lab" for="ytUrl">YouTube link<input class="field" id="ytUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"></label>
+    </div>
+    <div class="row">
+      <label class="lab" for="ytTitle">Song title (leave empty to use the video's title)<input class="field" id="ytTitle" type="text" autocomplete="off"></label>
+      <label class="lab" for="ytArtist">Artist<input class="field" id="ytArtist" type="text" autocomplete="off"></label>
+    </div>
+    <div id="ytErr" class="err" hidden></div>
+    <div class="row end"><button class="btn" id="ytAdd" type="button">Add to songbook</button></div>
+  </div>
+</div>
+
+<!-- Edit a song -->
+<div class="veil" id="dlgEdit" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="editH">
+    <div class="head"><h2 id="editH">Song details</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <div class="row">
+      <label class="lab" for="edTitle">Title<input class="field" id="edTitle" type="text" autocomplete="off"></label>
+      <label class="lab" for="edArtist">Artist<input class="field" id="edArtist" type="text" autocomplete="off"></label>
+    </div>
+    <div class="row">
+      <label class="lab" for="edNum" style="flex:0 1 150px">Song number<input class="field" id="edNum" type="text" inputmode="numeric" maxlength="5" autocomplete="off"></label>
+      <label class="lab" for="edOffset" style="flex:0 1 230px">Lyrics earlier (−) or later (+), in seconds<input class="field" id="edOffset" type="number" step="0.1" min="-10" max="10"></label>
+    </div>
+    <div id="edErr" class="err" hidden></div>
+    <div class="row end"><button class="btn ghost" id="edDropLyrics" type="button" hidden>Remove the lyrics I added</button><button class="btn primary" id="edSave" type="button">Save</button></div>
+  </div>
+</div>
+
+<!-- Song maker -->
+<div class="veil" id="dlgMake" hidden>
+  <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="mkH">
+    <div class="head"><h2 id="mkH">Make a song</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <div class="steps" id="mkSteps"><span>1 Music</span><span>2 Lyrics</span><span>3 Tap in time</span><span>4 Save</span></div>
+
+    <div id="mk1" style="display:grid;gap:14px">
+      <p>Choose the music. Use a backing track without the singer if you have one.</p>
+      <div class="row"><button class="btn primary" id="mkPick" type="button">Choose a music file</button><span id="mkFileName" style="overflow-wrap:anywhere"></span></div>
+      <input id="mkFile" type="file" hidden accept=".kar,.mid,.midi,.rmi,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.opus,audio/*">
+      <div class="row">
+        <label class="lab" for="mkTitle">Song title<input class="field" id="mkTitle" type="text" autocomplete="off"></label>
+        <label class="lab" for="mkArtist">Artist<input class="field" id="mkArtist" type="text" autocomplete="off"></label>
+      </div>
+      <div id="mkErr1" class="err" hidden></div>
+      <div class="row end"><button class="btn primary" id="mkTo2" type="button">Next: lyrics</button></div>
+    </div>
+
+    <div id="mk2" style="display:grid;gap:14px" hidden>
+      <p>Paste or type the lyrics, one sung line on each row. Leave out chords and labels such as “Chorus”.</p>
+      <p>Lyrics that already carry times, like [00:12.50] at the start of each line, are used as they are and skip the tapping. You can copy timed lyrics for many songs from <a href="https://lrclib.net" target="_blank" rel="noopener" style="color:var(--gold)">lrclib.net</a>. Those times fit the original recording, so they suit an MP3 of that recording and may not fit a MIDI version.</p>
+      <div class="row"><button class="btn" id="mkFind" type="button">Find the lyrics online</button><span id="mkFindMsg" style="color:var(--mute);font-size:13px"></span></div>
+      <ul class="songs" id="mkFound" hidden style="max-height:210px;overflow:auto;border:1px solid var(--edge);border-radius:10px"></ul>
+      <label class="lab" for="mkText">Lyrics<textarea class="field" id="mkText" spellcheck="false"></textarea></label>
+      <div class="row">
+        <span style="color:var(--mute);font-weight:600;font-size:13px">Colour the lyrics</span>
+        <div class="seg" id="mkMode"><button type="button" data-mode="line" aria-pressed="true">Line by line (quick)</button><button type="button" data-mode="word" aria-pressed="false">Word by word (exact)</button></div>
+      </div>
+      <div id="mkErr2" class="err" hidden></div>
+      <div class="row end"><button class="btn ghost" id="mkBack1" type="button">Back</button><button class="btn primary" id="mkTo3" type="button">Next: tap in time</button></div>
+    </div>
+
+    <div id="mk3" style="display:grid;gap:14px" hidden>
+      <p id="mkHelp"></p>
+      <div class="syncbox"><div id="mkPrev"></div><div class="cur" id="mkCur"></div><div id="mkNext"></div></div>
+      <button class="tapbtn" id="mkTap" type="button">Start the music</button>
+      <div class="row">
+        <span id="mkProg" style="font-variant-numeric:tabular-nums;font-weight:700"></span>
+        <span style="margin-left:auto"></span>
+        <div class="seg" id="mkSpeed"><button type="button" data-rate="0.75" aria-pressed="false">Slow</button><button type="button" data-rate="1" aria-pressed="true">Normal speed</button></div>
+        <button class="btn" id="mkUndo" type="button">Back one (Backspace)</button>
+        <button class="btn" id="mkRedo" type="button">Start again</button>
+      </div>
+      <div class="row end"><button class="btn ghost" id="mkBack2" type="button">Back to lyrics</button></div>
+    </div>
+
+    <div id="mk4" style="display:grid;gap:14px" hidden>
+      <p id="mkDoneMsg"></p>
+      <div class="row">
+        <button class="btn primary" id="mkSave" type="button">Save to songbook</button>
+        <button class="btn" id="mkSaveSing" type="button">Save and sing it now</button>
+        <button class="btn" id="mkCopy" type="button">Copy the lyrics file text</button>
+        <button class="btn ghost" id="mkAgain" type="button">Tap it in again</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="pop" id="soundPop" hidden>
+  <label class="slide" for="bass">Bass <input id="bass" type="range" min="-12" max="12" step="1" value="0"><output id="bassOut">0</output></label>
+  <label class="slide" for="treble">Treble <input id="treble" type="range" min="-12" max="12" step="1" value="0"><output id="trebleOut">0</output></label>
+  <label class="slide" id="guideWrap" for="guide">Melody guide <input id="guide" type="range" min="0" max="100" value="100"><output id="guideOut">100%</output></label>
+  <button class="btn ghost" id="toneReset" type="button">Set bass and treble back to 0</button>
+  <p id="soundInfo"></p>
+</div>
+<div class="menu" id="menu" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="vendor/webaudio-tinysynth.min.js"></script>
+<script src="spessa.min.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

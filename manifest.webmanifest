@@ -1,0 +1,17 @@
+{
+  "name": "Encore Karaoke",
+  "short_name": "Encore",
+  "description": "A home karaoke player for your own songs: song numbers, a reserve queue, colour-changing lyrics, key and tempo.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e1a22",
+  "theme_color": "#0e1a22",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
