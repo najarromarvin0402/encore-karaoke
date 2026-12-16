@@ -122,6 +122,10 @@ button{cursor:pointer}
 .slots span.on{border-color:var(--gold);color:var(--gold)}
 .match{min-height:1.5em;font-weight:600;font-size:clamp(15px,1.800vw,22px)}
 .match.none{color:var(--rose)}
+.numwrap{position:relative}
+.numinput{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;padding:0;font-size:16px;cursor:text}
+.numwrap:focus-within .slots span{border-color:var(--gold)}
+#idleGo{font-size:17px;padding:10px 18px}
 
 .titlecard{flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center}
 .titlecard .num,.linkcard .num{font:700 clamp(14px,1.800vw,22px)/1 var(--display);color:var(--gold);letter-spacing:.12em;font-variant-numeric:tabular-nums}
@@ -177,8 +181,12 @@ button{cursor:pointer}
       <video id="media" playsinline preload="auto"></video>
       <div class="layer idle">
         <h1>Type a song number</h1>
-        <div class="slots" id="idleSlots"><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="numwrap">
+          <div class="slots" id="idleSlots"><span></span><span></span><span></span><span></span><span></span></div>
+          <input class="numinput" id="numInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" enterkeyhint="go" aria-label="Song number">
+        </div>
         <div class="match" id="idleMatch"></div>
+        <button class="btn hot" id="idleGo" type="button" hidden>Reserve this song</button>
         <p id="idleHint">Use your keyboard or the number pad, then press Enter. Two practice songs are ready: 10001 and 10002.</p>
       </div>
       <div class="layer titlecard">

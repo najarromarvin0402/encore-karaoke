@@ -576,6 +576,8 @@
     let text = '', none = false;
     if (d.length === 5) { const s = songByNum(d); if (s) text = s.title + (s.artist ? ' · ' + s.artist : ''); else { text = 'No song has this number'; none = true; } }
     for (const id of ['idleMatch', 'padMatch']) { $(id).textContent = text; $(id).classList.toggle('none', none); }
+    if ($('numInput').value !== d) $('numInput').value = d;       // the boxes on the stage take typing from a phone's keyboard
+    $('idleGo').hidden = !(d.length === 5 && !none);
     $('entry').hidden = !(S.cur && d.length);
     $('entryDigits').textContent = d.padEnd(5, '·');
     $('entryWho').textContent = text; $('entryWho').hidden = !text;
@@ -585,7 +587,7 @@
     if (!S.cur) $('nowTime').textContent = S.queue.length ? 'Press play for the next song' : '0:00 / 0:00';
     const demos = S.songs.filter((s) => s.demo).map((s) => s.num);
     $('idleHint').textContent = !S.songs.length ? 'Your songbook is empty. Choose Add songs to bring in your music.'
-      : 'Use your keyboard or the number pad, then press Enter.' + (demos.length ? ' Practice songs: ' + demos.join(' and ') + '.' : '');
+      : (TOUCH ? 'Tap the boxes to type a song number, or use the number pad.' : 'Use your keyboard or the number pad, then press Enter.') + (demos.length ? ' Practice songs: ' + demos.join(' and ') + '.' : '');
     applyControls();
   }
   function renderAll() { renderBook(); renderQueue(); renderDigits(); renderNow(); }
@@ -603,6 +605,15 @@
     reserve(s); renderDigits();
     return true;
   }
+
+  /* on a phone or tablet: tapping the number boxes opens the number keyboard */
+  $('numInput').addEventListener('input', (e) => {
+    S.digits = e.target.value.replace(/\D/g, '').slice(0, 5);
+    armDigits(); renderDigits();
+  });
+  $('numInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (enterDigits()) e.target.blur(); } });
+  $('idleGo').addEventListener('click', () => { $('numInput').blur(); enterDigits(); });
+  const TOUCH = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
   /* ---------- transport ---------- */
   function togglePlay() {
