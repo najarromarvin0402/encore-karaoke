@@ -102,9 +102,14 @@ button{cursor:pointer}
 .scorecard .word{font:800 clamp(22px,4.4vw,58px)/1.1 var(--lyric)}
 .scorecard small{color:var(--mute);font-size:13px}
 .skip{position:absolute;right:3%;bottom:12%;z-index:2}
+.stage[data-lypos="top"] .lyrics{justify-content:flex-start;padding-top:5%}
+.stage[data-lypos="top"] .count{top:auto;bottom:20%}
+.stage[data-lypos="bottom"] .lyrics{justify-content:flex-end;padding-bottom:9%}
+.stage[data-lypos="bottom"] .skip{bottom:auto;top:14%}
 .scorecard small{max-width:52ch}
 .pitch{position:absolute;left:4%;bottom:11%;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--mute);background:rgba(4,9,13,.6);border-radius:99px;padding:4px 12px 4px 8px}
 .pitch i{width:12px;height:12px;border-radius:50%;background:var(--edge)}
+.stage[data-lypos="bottom"] .pitch{bottom:auto;top:14%}
 .pitch.hit{color:var(--paper)}
 .pitch.hit i{background:#62e08a;box-shadow:0 0 10px #62e08a}
 .ytlayer iframe,.ytlayer #ytPlayer{position:absolute;inset:0;width:100%;height:100%;border:0}
@@ -502,6 +507,7 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
     <div class="setrow"><span class="cap">Font</span><div class="seg wrap" id="setFont"></div></div>
     <div class="setrow"><span class="cap">Size</span><div class="dial"><button class="icon small" id="sizeDown" type="button" aria-label="Smaller lyrics"><svg><use href="#i-down"/></svg></button><output id="sizeOut">100%</output><button class="icon small" id="sizeUp" type="button" aria-label="Larger lyrics"><svg><use href="#i-up"/></svg></button></div></div>
     <div class="setrow"><span class="cap">Colour</span><div class="seg wrap" id="setColour"></div></div>
+    <div class="setrow"><span class="cap">Position on screen</span><div class="seg" id="setPos"></div></div>
     <h3>Singing</h3>
     <div class="setrow"><span class="cap">Score after a song</span><div class="seg" id="setScore"></div><span id="setScoreNote" style="color:var(--mute);font-size:13px;flex:1 1 220px"></span></div>
     <div class="setrow"><span class="cap">Cheer sound</span><div class="seg" id="setCheer"></div></div>

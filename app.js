@@ -61,7 +61,7 @@
   };
   /* choices made in Settings and the Mixer; old saved values keep working because missing ones fall back to these */
   const P = Object.assign({ font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
-    mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal', record: false, micWanted: false, micEcho: 'light', micLevel: 100, micMonitor: false, micDevice: '' }, LS.get('prefs', {}));
+    mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal', record: false, micWanted: false, micEcho: 'light', micLevel: 100, micMonitor: false, micDevice: '', lyPos: 'middle' }, LS.get('prefs', {}));
   if (P.score === true) P.score = 'fun'; else if (P.score === false) P.score = 'off';      // older saved choice was on or off
   if (!['fun', 'mic', 'off'].includes(P.score)) P.score = 'fun';
   const Mic = window.Mic;
@@ -1393,6 +1393,7 @@
     root.style.setProperty('--ly-base', c[2]); root.style.setProperty('--ly-fill', c[3]);
     root.style.setProperty('--ly-edge', c[0] === 'gold' ? '#3a1d00' : '#04090d');
     if (P.skin && P.skin !== 'teal') root.dataset.skin = P.skin; else delete root.dataset.skin;
+    stage.dataset.lypos = ['top', 'middle', 'bottom'].includes(P.lyPos) ? P.lyPos : 'middle';
     $('sizeOut').textContent = P.size + '%';
     $('pvLine').querySelector('.fill').style.clipPath = 'inset(-30% 52% -30% -5%)';
     $('bgBox').hidden = P.bg !== 'mine';
@@ -1404,6 +1405,7 @@
   function renderSettings() {
     seg('setFont', FONTS.map((x) => [x[0], x[1]]), ...pick('font'));
     seg('setColour', COLOURS.map((x) => [x[0], x[1]]), ...pick('colour'));
+    seg('setPos', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], ...pick('lyPos'));
     seg('setScore', MIC_OK && WEB ? [['fun', 'For fun'], ['mic', 'Microphone'], ['off', 'Off']] : [['fun', 'For fun'], ['off', 'Off']], () => P.score, (v) => { setPref('score', v); renderSettings(); });
     $('setScoreNote').textContent = P.score === 'mic' ? 'Listens to your singing. On MIDI and KAR songs it checks your pitch against the melody. Turn the microphone on in the Mixer.'
       : P.score === 'fun' ? 'A score for fun. It does not listen to your singing.' : '';
