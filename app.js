@@ -363,7 +363,7 @@
     const t = el('div', 't'), b = el('b', '', s.title);
     b.appendChild(el('span', 'tag', tagFor(s)));
     if ((s.kind === 'midi' || s.kind === 'audio') && !hasLyrics(s)) b.appendChild(el('span', 'tag warn', 'NO LYRICS'));
-    t.append(b, el('span', '', s.artist || (s.kind === 'link' ? 'Opens on YouTube' : 'Unknown artist')));
+    t.append(b, el('span', '', s.artist || (s.kind === 'link' ? (WEB ? 'Plays from YouTube' : 'Opens on YouTube') : 'Unknown artist')));
     li.appendChild(t);
     return li;
   }
