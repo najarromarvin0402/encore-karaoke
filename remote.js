@@ -104,7 +104,9 @@
       list.appendChild(li);
     });
     $('queueEmpty').hidden = q.length > 0;
-    $('qBadge').hidden = !q.length; $('qBadge').textContent = q.length;
+    const qn = s.qn > q.length ? s.qn : q.length;
+    $('qBadge').hidden = !qn; $('qBadge').textContent = qn;
+    if (qn > q.length) list.appendChild(el('li', 'empty', 'And ' + (qn - q.length) + ' more.'));
   }
   function renderSongs() {
     const q = $('search').value.trim().toLowerCase(), list = $('songs');

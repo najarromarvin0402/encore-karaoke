@@ -37,6 +37,19 @@
         try { const tx = this.db.transaction('songs', 'readwrite'); tx.objectStore('songs').put(song); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch (e) { res(false); }
       });
     },
+    putMany(list) {                                               // thousands of songs in a few steps, not one step each
+      if (!this.ok) return Promise.resolve(false);
+      const step = (from) => new Promise((res) => {
+        try { const tx = this.db.transaction('songs', 'readwrite'), os = tx.objectStore('songs'); for (const s of list.slice(from, from + 4000)) os.put(s); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch (e) { res(false); }
+      });
+      return (async () => { for (let i = 0; i < list.length; i += 4000) if (!(await step(i))) return false; return true; })();
+    },
+    delMany(ids) {
+      if (!this.ok || !ids.length) return Promise.resolve(false);
+      return new Promise((res) => {
+        try { const tx = this.db.transaction('songs', 'readwrite'), os = tx.objectStore('songs'); for (const id of ids) os.delete(id); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch (e) { res(false); }
+      });
+    },
     putTo(name, rec) {
       if (!this.ok) return Promise.resolve(false);
       return new Promise((res) => {
@@ -154,7 +167,7 @@
   const label = (s) => s.num + '  ' + s.title + (s.artist ? ' · ' + s.artist : '');
   const online = (s) => !!(s.cloud && !s.blob);                  // listed from Google Drive, not copied to this device yet
   const hasLyrics = (s) => !!s.lrc || !!s.builtIn || (online(s) && (s.kind === 'midi' || !!s.cloud.lrcId));
-  const sortSongs = () => S.songs.sort((a, b) => a.num.localeCompare(b.num));
+  const sortSongs = () => S.songs.sort((a, b) => (a.num < b.num ? -1 : a.num > b.num ? 1 : 0));
   async function save(song) {
     if (song.demo) {                          // practice songs are not stored as files; keep only what you changed about them
       const m = LS.get('demoMeta', {});
@@ -507,12 +520,13 @@
   }
   const savePlaylists = () => LS.set('playlists', S.playlists);
   const curPlaylist = () => S.playlists.find((x) => x.id === S.pl) || S.playlists[0] || null;
+  const byTitle = new Intl.Collator(undefined, { sensitivity: 'base' });
   function listForBook() {
     let list = S.songs.slice();
     if (S.filter === 'fav') list = list.filter((s) => s.fav);
     else if (S.filter === 'history') return list.filter((s) => s.lastSung).sort((a, b) => b.lastSung - a.lastSung).slice(0, 100);
     else if (S.filter === 'list') { const pl = curPlaylist(); return pl ? pl.songIds.map((id) => S.songs.find((s) => s.id === id)).filter(Boolean) : []; }
-    if (S.sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+    if (S.sort === 'title') list.sort((a, b) => byTitle.compare(a.title, b.title));
     return list;
   }
   function renderFilters() {
@@ -995,10 +1009,11 @@
   $('btnDrive').addEventListener('click', () => { closeDialog('dlgAdd'); renderDrive(); openDialog('dlgDrive'); });
   $('drvGo').addEventListener('click', driveCheck);
   $('drvOff').addEventListener('click', async () => {             // forget the folder; songs already copied here stay as ordinary songs
-    for (const s of S.songs.slice()) {
-      if (!s.cloud) continue;
-      if (s.blob) { delete s.cloud; await save(s); } else { S.songs = S.songs.filter((x) => x !== s); S.queue = S.queue.filter((q) => q.song !== s); await store.del(s.id); }
-    }
+    const keepers = S.songs.filter((s) => s.cloud && s.blob), drop = new Set(S.songs.filter((s) => s.cloud && !s.blob));
+    if (S.cur && drop.has(S.cur)) toIdle();
+    for (const s of keepers) delete s.cloud;
+    S.songs = S.songs.filter((s) => !drop.has(s)); S.queue = S.queue.filter((q) => !drop.has(q.song));
+    await store.putMany(keepers); await store.delMany(Array.from(drop, (s) => s.id));
     Drive.cfg = { link: '', key: '' }; LS.set('drive', Drive.cfg); LS.set('driveHidden', []);
     renderAll(); renderDrive('Disconnected. Songs already copied to this device stay in the songbook.');
   });
@@ -1162,9 +1177,10 @@
       if (!res.ok) { let body = null; try { body = await res.json(); } catch (e) {} throw new Error(this.explain(res.status, body)); }
       return res;
     },
-    async list(root) {                                              // every file in the folder and the folders inside it
+    MAX: 89000,                                                     // five-digit numbers leave room for about this many songs
+    async list(root, onCount) {                                     // every file in the folder and the folders inside it
       const out = [], todo = [{ id: root.id, rk: root.rk, depth: 0, path: '' }];
-      while (todo.length && out.length < 20000) {
+      while (todo.length && out.length < 200000) {
         const dir = todo.shift();
         let pageToken = '';
         do {
@@ -1177,17 +1193,18 @@
             else if (!/^application\/vnd\.google-apps\./.test(f.mimeType || '')) out.push({ id: f.id, rk: f.resourceKey || '', name: f.name, size: +f.size || 0, path: dir.path });
           }
           pageToken = data.nextPageToken || '';
-        } while (pageToken);
+          if (onCount) onCount(out.length);
+        } while (pageToken && out.length < 200000);
       }
       return out;
     },
-    async sync(quiet) {                                             // bring the songbook in line with the folder
+    async sync(quiet, onCount) {                                    // bring the songbook in line with the folder
       if (this.busy) return null;
       const root = this.parse(this.cfg.link);
       if (!root || !this.cfg.key) throw new Error('Paste the folder link and the key first.');
       this.busy = true;
       try {
-        const files = await this.list(root);
+        const files = await this.list(root, onCount);
         const hidden = new Set(LS.get('driveHidden', [])), known = new Map();
         for (const s of S.songs) if (s.cloud) known.set(s.cloud.id, s);
         const lrcs = new Map(), media = [];
@@ -1195,7 +1212,8 @@
           const k = kindOf({ name: f.name, type: '' });
           if (k === 'lrc') lrcs.set((f.path + splitName(f.name)[0]).toLowerCase(), f); else if (k) media.push([f, k]);
         }
-        let added = 0, attached = 0;
+        let added = 0, attached = 0, full = 0;
+        const changed = [];
         const seen = new Set(), used = new Set(S.songs.map((s) => s.num));
         let at = 10001;
         const freeNum = () => { while (used.has(String(at)) && at < 99999) at++; return String(at); };   // the lowest number nobody has
@@ -1204,10 +1222,11 @@
           const lrc = k === 'video' ? null : lrcs.get((f.path + splitName(f.name)[0]).toLowerCase());
           const old = known.get(f.id);
           if (old) {
-            if (lrc && !old.cloud.lrcId) { old.cloud.lrcId = lrc.id; old.cloud.lrcRk = lrc.rk; await save(old); attached++; }
+            if (lrc && !old.cloud.lrcId) { old.cloud.lrcId = lrc.id; old.cloud.lrcRk = lrc.rk; changed.push(old); attached++; }
             continue;
           }
           if (hidden.has(f.id)) continue;
+          if (S.songs.length >= this.MAX) { full++; continue; }
           let base = splitName(f.name)[0], num = '';
           const lead = base.match(/^(\d{5})(?:\s*[-_. ]\s*)(.+)$/);     // "12345 - Artist - Title" keeps its own number on every device
           if (lead && +lead[1] > 0 && !used.has(lead[1])) { num = lead[1]; base = lead[2]; }
@@ -1216,17 +1235,19 @@
           used.add(num);
           const song = { id: uid(), num, kind: k, fileName: f.name, size: f.size, blob: null, title: names.title || base, artist: names.artist, lrc: null, builtIn: false, offset: 0, added: Date.now(), sung: 0,
             cloud: { id: f.id, rk: f.rk, lrcId: lrc ? lrc.id : '', lrcRk: lrc ? lrc.rk : '' } };
-          S.songs.push(song); await save(song); added++;
+          S.songs.push(song); changed.push(song); added++;
         }
+        if (changed.length && !(await store.putMany(changed)) && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song list. It stays until you close the page.'); }
         let gone = 0;                                                // taken out of the folder, and never copied here: drop it from the book
-        for (const s of S.songs.slice()) {
-          if (!s.cloud || seen.has(s.cloud.id) || s.blob || S.cur === s) continue;
-          S.songs = S.songs.filter((x) => x !== s); S.queue = S.queue.filter((q) => q.song !== s); await store.del(s.id); gone++;
+        const drop = new Set(S.songs.filter((s) => s.cloud && !seen.has(s.cloud.id) && !s.blob && S.cur !== s));
+        if (drop.size) {
+          S.songs = S.songs.filter((s) => !drop.has(s)); S.queue = S.queue.filter((q) => !drop.has(q.song));
+          await store.delMany(Array.from(drop, (s) => s.id)); gone = drop.size;
         }
         this.cfg.count = media.length; this.cfg.checked = Date.now(); LS.set('drive', this.cfg);
         sortSongs(); renderAll();
         if (!quiet || added) toast(added ? 'Added ' + added + (added === 1 ? ' song' : ' songs') + ' from Google Drive.' : 'The songbook already matches the Drive folder.');
-        return { added, attached, gone, total: media.length };
+        return { added, attached, gone, full, total: media.length };
       } finally { this.busy = false; }
     },
     async blob(id, rk, onPct, size) {
@@ -1274,8 +1295,9 @@
     Drive.cfg = Object.assign({}, Drive.cfg, { link, key }); LS.set('drive', Drive.cfg);
     renderDrive('Looking in the folder…'); $('drvGo').disabled = true;
     try {
-      const r = await Drive.sync(false);
-      if (r) renderDrive(r.total ? 'Found ' + r.total + (r.total === 1 ? ' song' : ' songs') + ' in the folder' + (r.added ? ', ' + r.added + ' new.' : '. Nothing new.') : 'The folder has no song files yet. Put MIDI, KAR, MP3 or video files in it and check again.');
+      const r = await Drive.sync(false, (n) => { $('drvStatus').textContent = 'Looking in the folder… ' + n.toLocaleString() + ' files so far'; });
+      if (r && r.full) renderDrive('The songbook is full at ' + Drive.MAX.toLocaleString() + ' songs. ' + r.full.toLocaleString() + ' more in the folder were left out.', true);
+      else if (r) renderDrive(r.total ? 'Found ' + r.total.toLocaleString() + (r.total === 1 ? ' song' : ' songs') + ' in the folder' + (r.added ? ', ' + r.added.toLocaleString() + ' new.' : '. Nothing new.') : 'The folder has no song files yet. Put MIDI, KAR, MP3 or video files in it and check again.');
     } catch (e) { renderDrive(e.message, true); }
     $('drvGo').disabled = false;
   }
@@ -1650,22 +1672,32 @@
       c.on('data', (m) => { try { this.handle(c, m); } catch (e) {} });
       c.on('close', gone); c.on('error', gone);
     },
-    songsMsg() { return { t: 'songs', songs: S.songs.map((x) => [x.id, x.num, x.title, x.artist || '', x.kind]) }; },
+    songsMsg() { return { t: 'songs', songs: S.songs.map((x) => [x.id, x.num, x.title.slice(0, 100), (x.artist || '').slice(0, 60), x.kind]) }; },
     sendSongs(c, msg) {                                           // a long songbook goes in pieces: one message has to stay small
-      const all = msg.songs, STEP = 400;
-      for (let i = 0; i < all.length || i === 0; i += STEP) c.send({ t: 'songs', first: i === 0, last: i + STEP >= all.length, songs: all.slice(i, i + STEP) });
+      const enc = new TextEncoder();                                // the connection refuses a message over about 16 KB
+      let part = [], size = 0, first = true;
+      const flush = (last) => { c.send({ t: 'songs', first, last, songs: part }); first = false; part = []; size = 0; };
+      for (const row of msg.songs) {
+        const n = enc.encode(JSON.stringify(row)).length + 1;
+        if (size + n > 11000 && part.length) flush(false);
+        part.push(row); size += n;
+      }
+      flush(true);
     },
     stateMsg() {
       const p = S.player;
-      return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title, artist: S.cur.artist || '' } : null, playing: !!(p && p.state === 'playing'),
-        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), queue: S.queue.map((q) => [q.qid, q.song.num, q.song.title]) };
+      return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title.slice(0, 100), artist: (S.cur.artist || '').slice(0, 60) } : null, playing: !!(p && p.state === 'playing'),
+        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), qn: S.queue.length, queue: S.queue.slice(0, 60).map((q) => [q.qid, q.song.num, q.song.title.slice(0, 100)]) };
     },
     push() {
       if (!this.conns.size) return;
-      const songs = this.songsMsg(), state = this.stateMsg(), a = JSON.stringify(songs), b = JSON.stringify(state);
+      let h = S.songs.length;
+      for (const x of S.songs) h = (Math.imul(h, 31) + x.title.length + x.title.charCodeAt(0) + (x.artist || '').length + (+x.num || 0)) | 0;
+      const a = S.songs.length + ':' + h, state = this.stateMsg(), b = JSON.stringify(state);
+      const songs = a !== this.lastSongs ? this.songsMsg() : null;
       for (const c of this.conns) {
         if (!c.open) continue;
-        try { if (a !== this.lastSongs) this.sendSongs(c, songs); if (b !== this.lastState) c.send(state); } catch (e) {}
+        try { if (songs) this.sendSongs(c, songs); if (b !== this.lastState) c.send(state); } catch (e) {}
       }
       this.lastSongs = a; this.lastState = b;
     },
@@ -1936,7 +1968,7 @@
     applyPrefs(); BG.load(); renderMic(); renderTakes();
     renderRemote(); if (WEB && P.remote === true) Remote.start();
     renderDrive();
-    if (WEB && Drive.on()) setTimeout(() => { Drive.sync(true).then(() => renderDrive(), () => {}); }, 2500);   // pick up songs added to the folder since last time
+    if (WEB && Drive.on() && ((Drive.cfg.count || 0) < 3000 || Date.now() - (Drive.cfg.checked || 0) > 6 * 3600e3)) setTimeout(() => { Drive.sync(true).then(() => renderDrive(), () => {}); }, 2500);   // pick up songs added to the folder since last time
     if (TV) setTimeout(() => navFocus(navStart(document.body, navItems(document.body))), 300);
     try { E.loadVoice().then(renderSound, renderSound); renderSound(); } catch (e) {}
   })();
