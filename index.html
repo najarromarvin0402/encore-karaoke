@@ -278,6 +278,7 @@ html.tv .song .btn{padding:8px 12px}
 .field::placeholder{color:var(--mute)}
 .songs{list-style:none;margin:0;padding:0}
 .song{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid rgba(44,73,87,.6)}
+.songs .more,li.more{padding:14px 12px;color:var(--mute);font-size:13px;text-align:center;list-style:none}
 .song .n{font:700 13px/1 var(--display);color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:.04em}
 .song .t{min-width:0}
 .song .t b{display:block;overflow-wrap:anywhere;line-height:1.25}
@@ -430,6 +431,10 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
     </div>
     <div id="addResult" class="err" hidden></div>
     <div class="hr"></div>
+    <h2 style="font-size:15px">Songs from Google Drive</h2>
+    <p id="addDriveNote">Keep your songs in one Drive folder and every device shows the same songbook.</p>
+    <div class="row end"><button class="btn" id="btnDrive" type="button">Set up Google Drive</button></div>
+    <div class="hr"></div>
     <h2 style="font-size:15px">Add a YouTube karaoke video</h2>
     <p>The song gets a number in your songbook and plays on the stage when its turn comes. It needs the internet.</p>
     <div class="row">
@@ -441,6 +446,22 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
     </div>
     <div id="ytErr" class="err" hidden></div>
     <div class="row end"><button class="btn" id="ytAdd" type="button">Add to songbook</button></div>
+  </div>
+</div>
+
+<!-- Songs from a Google Drive folder -->
+<div class="veil" id="dlgDrive" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="drvH">
+    <div class="head"><h2 id="drvH">Songs from Google Drive</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <p>Put your song files in one Google Drive folder, shared as "Anyone with the link". The songbook lists them all, and a song is copied to this device the first time it is sung, so it plays without the internet after that.</p>
+    <div class="row"><label class="lab" for="drvLink">Folder link<input class="field" id="drvLink" type="url" placeholder="https://drive.google.com/drive/folders/..." autocomplete="off" spellcheck="false"></label></div>
+    <div class="row"><label class="lab" for="drvKey">Google key<input class="field" id="drvKey" type="text" placeholder="AIza..." autocomplete="off" spellcheck="false" autocapitalize="off"></label></div>
+    <p style="font-size:13px">The key is free and takes a few minutes to make. <a href="https://github.com/najarromarvin0402/encore-karaoke#songs-from-google-drive" target="_blank" rel="noopener">Step-by-step instructions</a>. It is kept only on this device.</p>
+    <div id="drvStatus" role="status" style="font-weight:600;font-size:14px;color:var(--mute)"></div>
+    <div class="row end">
+      <button class="btn" id="drvOff" type="button" hidden>Disconnect</button>
+      <button class="btn primary" id="drvGo" type="button">Save and check for songs</button>
+    </div>
   </div>
 </div>
 

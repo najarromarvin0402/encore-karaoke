@@ -17,6 +17,7 @@ A home karaoke player that runs in the browser and installs as an app on a PC, p
 - Shows a score after each song: for fun, or a real one from your microphone that checks your pitch against the melody of MIDI and KAR songs.
 - Microphone level and echo, your voice on the speakers, and replays of the last three songs you sang.
 - Turns a phone into the remote: scan the code on the screen to search, reserve, skip, change key, tempo and volume, add a YouTube link, or send a message to the screen.
+- Reads your songs from a Google Drive folder, so every device shows the same songbook (see below).
 - Lets you choose the lyric font, size and colours, the count-in, the app colours, and your own pictures or videos behind the lyrics.
 
 Songs you add stay on your device. Nothing is uploaded.
@@ -24,6 +25,27 @@ Songs you add stay on your device. Nothing is uploaded.
 ## Install
 
 Open the link above in Chrome or Edge and choose **Install as app** in the app's header, or use the browser's install button in the address bar. On an Android phone or tablet, choose **Add to Home screen** from the browser menu.
+
+## Songs from Google Drive
+
+Keep your song files in one Google Drive folder and the app lists them on every device. A song is copied to the device the first time it is sung, so it plays without the internet after that.
+
+1. **Make the folder.** Put your songs in a folder in Google Drive (folders inside it are read too). Open Share, set General access to "Anyone with the link", and copy the link. People can only open the folder if they have that link.
+2. **Make a free Google key.** Go to [console.cloud.google.com](https://console.cloud.google.com), sign in, and create a project (any name; no billing is needed for this).
+3. In "APIs & Services", open the Library, find **Google Drive API** and press Enable.
+4. In "APIs & Services" → Credentials, choose Create credentials → **API key**, and copy the key.
+5. **Lock the key to this app** (recommended): edit the key, set the website restriction to `https://najarromarvin0402.github.io/*`, and the API restriction to Google Drive API.
+6. In Encore, open **Add songs → Set up Google Drive**, paste the folder link and the key, and press "Save and check for songs". Do this once on each device.
+
+Google's menu names change now and then; look for the nearest match.
+
+File names:
+
+- `Artist - Title.mid` (or `.kar`, `.mp3`, `.mp4` and so on) fills in the artist and title.
+- A `.lrc` lyrics file with the same name as a music file, in the same folder, is attached to it.
+- Start a name with five digits, such as `20015 - Artist - Title.kar`, and the song keeps that number on every device.
+
+The app checks the folder each time it opens. Deleting a Drive song from the songbook hides it on that device only; it does not touch your Drive.
 
 ## Credits
 

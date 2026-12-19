@@ -70,7 +70,12 @@
 
   function onData(m) {
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'songs' && Array.isArray(m.songs)) { R.songs = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] })); renderSongs(); }
+    if (m.t === 'songs' && Array.isArray(m.songs)) {                    // a long songbook arrives in pieces
+      const part = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] }));
+      if (m.first !== false) R.incoming = [];
+      R.incoming = (R.incoming || []).concat(part);
+      if (m.last !== false) { R.songs = R.incoming; R.incoming = []; renderSongs(); }
+    }
     else if (m.t === 'state') { R.state = m; renderState(); }
     else if (m.t === 'note') note(String(m.text || ''), !m.ok);
   }

@@ -152,7 +152,8 @@
     return String(Math.min(99999, max + 1)).padStart(5, '0');
   }
   const label = (s) => s.num + '  ' + s.title + (s.artist ? ' · ' + s.artist : '');
-  const hasLyrics = (s) => !!s.lrc || !!s.builtIn;
+  const online = (s) => !!(s.cloud && !s.blob);                  // listed from Google Drive, not copied to this device yet
+  const hasLyrics = (s) => !!s.lrc || !!s.builtIn || (online(s) && (s.kind === 'midi' || !!s.cloud.lrcId));
   const sortSongs = () => S.songs.sort((a, b) => a.num.localeCompare(b.num));
   async function save(song) {
     if (song.demo) {                          // practice songs are not stored as files; keep only what you changed about them
@@ -165,7 +166,7 @@
     if (!ok && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song. It stays until you close the page.'); }
   }
   const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes', 'dlgRemote'];
+  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes', 'dlgRemote', 'dlgDrive'];
   const dialogOpen = () => DIALOGS.some((id) => !$(id).hidden);
 
   /* ---------- stage ---------- */
@@ -354,6 +355,11 @@
     }
     try {
       let lines = [];
+      if (online(song)) {
+        $('nowTime').textContent = 'Getting the song from Google Drive…';
+        await Drive.fetchSong(song, (pc) => { if (S.cur === song) $('nowTime').textContent = 'Getting the song from Google Drive… ' + pc + '%'; });
+        if (S.cur !== song) return;
+      }
       if (song.kind === 'midi') {
         const midi = E.parseMidi(await song.blob.arrayBuffer());
         await midiP.load(null, midi);
@@ -485,6 +491,7 @@
     li.appendChild(el('span', 'n', s.num));
     const t = el('div', 't'), b = el('b', '', s.title);
     b.appendChild(el('span', 'tag', tagFor(s)));
+    if (online(s)) b.appendChild(el('span', 'tag', 'ONLINE'));
     if ((s.kind === 'midi' || s.kind === 'audio') && !hasLyrics(s)) b.appendChild(el('span', 'tag warn', 'NO LYRICS'));
     t.append(b, el('span', '', s.artist || (s.kind === 'link' ? (WEB ? 'Plays from YouTube' : 'Opens on YouTube') : 'Unknown artist')));
     if (!opts.queue && S.filter === 'history' && s.best) b.appendChild(el('span', 'tag', 'BEST ' + s.best));
@@ -528,6 +535,7 @@
     b.addEventListener('click', fn);
     return b;
   }
+  const BOOK_MAX = 300;
   function renderBook() {
     const q = $('search').value.trim().toLowerCase();
     const list = $('songList');
@@ -538,12 +546,14 @@
     for (const s of listForBook()) {
       if (q && !(s.title.toLowerCase().includes(q) || (s.artist || '').toLowerCase().includes(q) || s.num.includes(q))) continue;
       shown++;
+      if (shown > BOOK_MAX) continue;
       const li = songRow(s, {});
       const r = el('button', 'btn hot', 'Reserve'); r.type = 'button';
       r.addEventListener('click', () => reserve(s));
       li.append(heartBtn(s), r, iconBtn('i-more', 'More for ' + s.title, (ev) => openMenu(ev.currentTarget, s), true));
       list.appendChild(li);
     }
+    if (shown > BOOK_MAX) list.appendChild(el('li', 'more', 'Showing the first ' + BOOK_MAX + ' of ' + shown + ' songs. Search by title, artist or number to find the rest.'));
     keep();
     const empty = $('bookEmpty');
     empty.hidden = shown > 0;
@@ -853,6 +863,11 @@
       const pl = curPlaylist(); closeMenu();
       pl.songIds = pl.songIds.filter((id) => id !== song.id); savePlaylists(); renderBook();
     });
+    if (song.cloud && song.blob) add('Remove the copy on this device', async () => {
+      closeMenu();
+      if (S.cur === song) toIdle();
+      song.blob = null; await save(song); renderAll(); toast('Removed. It downloads again the next time it is sung.');
+    });
     const del = add('Delete song', () => {
       if (del.dataset.sure) { closeMenu(); deleteSong(song); } else { del.dataset.sure = '1'; del.textContent = 'Press again to delete'; }
     }, 'danger');
@@ -872,6 +887,7 @@
     for (const pl of S.playlists) pl.songIds = pl.songIds.filter((id) => id !== song.id);
     savePlaylists();
     if (song.demo) LS.set('demoHidden', LS.get('demoHidden', []).concat(song.id)); else await store.del(song.id);
+    if (song.cloud) LS.set('driveHidden', LS.get('driveHidden', []).concat(song.cloud.id).slice(-5000));   // so the next check does not bring it back
     renderAll();
     toast('Deleted ' + song.title + '.');
   }
@@ -976,6 +992,16 @@
     if (added && !failed.length) closeDialog('dlgAdd');
   }
   $('btnAdd').addEventListener('click', () => { $('addResult').hidden = true; $('ytErr').hidden = true; openDialog('dlgAdd'); });
+  $('btnDrive').addEventListener('click', () => { closeDialog('dlgAdd'); renderDrive(); openDialog('dlgDrive'); });
+  $('drvGo').addEventListener('click', driveCheck);
+  $('drvOff').addEventListener('click', async () => {             // forget the folder; songs already copied here stay as ordinary songs
+    for (const s of S.songs.slice()) {
+      if (!s.cloud) continue;
+      if (s.blob) { delete s.cloud; await save(s); } else { S.songs = S.songs.filter((x) => x !== s); S.queue = S.queue.filter((q) => q.song !== s); await store.del(s.id); }
+    }
+    Drive.cfg = { link: '', key: '' }; LS.set('drive', Drive.cfg); LS.set('driveHidden', []);
+    renderAll(); renderDrive('Disconnected. Songs already copied to this device stay in the songbook.');
+  });
   $('pickFiles').addEventListener('click', () => $('fileInput').click());
   $('pickFolder').addEventListener('click', () => $('folderInput').click());
   for (const id of ['fileInput', 'folderInput']) $(id).addEventListener('change', (e) => { importFiles(e.target.files); e.target.value = ''; });
@@ -1047,7 +1073,7 @@
     let got = 0;
     try {
       for (const s of S.songs.slice()) {
-        if (s.kind !== 'audio' || s.lrc || s.lyricsTried || s.demo) continue;
+        if (s.kind !== 'audio' || s.lrc || s.lyricsTried || s.demo || !s.blob) continue;
         s.lyricsTried = true;
         try {
           const secs = await lengthOf(s.blob);
@@ -1101,6 +1127,159 @@
   if (!WEB && $('autoLyrics')) $('autoLyrics').parentElement.hidden = true;
 
   /* ---------- song maker ---------- */
+
+  /* ---------- songs kept in a Google Drive folder ---------- */
+  /* The folder is shared as "Anyone with the link". The app lists it with the owner's own Google key, shows every
+     song in the songbook, and copies a song to this device the first time it is sung. */
+  const Drive = {
+    cfg: LS.get('drive', { link: '', key: '' }), busy: false,
+    on() { return !!(this.cfg.link && this.cfg.key && this.parse(this.cfg.link)); },
+    parse(link) {
+      link = String(link || '').trim();
+      const m = link.match(/\/folders\/([\w-]{10,})/) || link.match(/[?&]id=([\w-]{10,})/) || link.match(/^([\w-]{15,})$/);
+      if (!m) return null;
+      const rk = link.match(/[?&]resourcekey=([\w-]+)/i);
+      return { id: m[1], rk: rk ? rk[1] : '' };
+    },
+    explain(status, body) {                                         // Google's answer, in plain words
+      const err = (body && body.error) || {}, first = (err.errors && err.errors[0]) || {}, why = first.reason || err.status || '', msg = err.message || '';
+      if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(msg + why)) return 'Google did not accept the key. Copy it again from the Google Cloud page.';
+      if (/referer|referrer/i.test(msg)) return 'The key is limited to another website. In its settings, allow ' + location.origin + '/*';
+      if (/accessNotConfigured|SERVICE_DISABLED/i.test(why + msg) || /has not been used in project|is disabled/i.test(msg)) return 'The Google Drive API is not switched on for this key yet. Switch it on in Google Cloud, wait a minute, and try again.';
+      if (status === 404 || /notFound/i.test(why)) return 'Google could not find it. Check the link, and that sharing is set to "Anyone with the link".';
+      if (/downloadQuotaExceeded|rateLimit|userRateLimit/i.test(why)) return 'Google is limiting downloads right now. Try again in a little while.';
+      if (/cannotDownload/i.test(why)) return 'Google will not let this file be downloaded.';
+      if (status === 403) return 'Google refused. Check that the folder is shared as "Anyone with the link".' + (msg ? ' (' + msg.slice(0, 120) + ')' : '');
+      return 'Google Drive answered with an error' + (status ? ' (' + status + ')' : '') + '.' + (msg ? ' ' + msg.slice(0, 120) : '');
+    },
+    async call(path, params, rkPairs) {
+      const qs = new URLSearchParams(Object.assign({}, params, { key: this.cfg.key }));
+      const headers = {};
+      if (rkPairs && rkPairs.length) headers['X-Goog-Drive-Resource-Keys'] = rkPairs.join(',');
+      let res;
+      try { res = await fetch('https://www.googleapis.com/drive/v3/' + path + '?' + qs, { headers }); }
+      catch (e) { throw new Error('Could not reach Google Drive. Check the internet connection.'); }
+      if (!res.ok) { let body = null; try { body = await res.json(); } catch (e) {} throw new Error(this.explain(res.status, body)); }
+      return res;
+    },
+    async list(root) {                                              // every file in the folder and the folders inside it
+      const out = [], todo = [{ id: root.id, rk: root.rk, depth: 0, path: '' }];
+      while (todo.length && out.length < 20000) {
+        const dir = todo.shift();
+        let pageToken = '';
+        do {
+          const params = { q: "'" + dir.id + "' in parents and trashed = false", pageSize: '1000', orderBy: 'name',
+            fields: 'nextPageToken,files(id,name,mimeType,size,resourceKey)', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' };
+          if (pageToken) params.pageToken = pageToken;
+          const data = await (await this.call('files', params, dir.rk ? [dir.id + '/' + dir.rk] : null)).json();
+          for (const f of data.files || []) {
+            if (f.mimeType === 'application/vnd.google-apps.folder') { if (dir.depth < 5) todo.push({ id: f.id, rk: f.resourceKey || '', depth: dir.depth + 1, path: dir.path + f.name + '/' }); }
+            else if (!/^application\/vnd\.google-apps\./.test(f.mimeType || '')) out.push({ id: f.id, rk: f.resourceKey || '', name: f.name, size: +f.size || 0, path: dir.path });
+          }
+          pageToken = data.nextPageToken || '';
+        } while (pageToken);
+      }
+      return out;
+    },
+    async sync(quiet) {                                             // bring the songbook in line with the folder
+      if (this.busy) return null;
+      const root = this.parse(this.cfg.link);
+      if (!root || !this.cfg.key) throw new Error('Paste the folder link and the key first.');
+      this.busy = true;
+      try {
+        const files = await this.list(root);
+        const hidden = new Set(LS.get('driveHidden', [])), known = new Map();
+        for (const s of S.songs) if (s.cloud) known.set(s.cloud.id, s);
+        const lrcs = new Map(), media = [];
+        for (const f of files) {
+          const k = kindOf({ name: f.name, type: '' });
+          if (k === 'lrc') lrcs.set((f.path + splitName(f.name)[0]).toLowerCase(), f); else if (k) media.push([f, k]);
+        }
+        let added = 0, attached = 0;
+        const seen = new Set(), used = new Set(S.songs.map((s) => s.num));
+        let at = 10001;
+        const freeNum = () => { while (used.has(String(at)) && at < 99999) at++; return String(at); };   // the lowest number nobody has
+        for (const [f, k] of media) {
+          seen.add(f.id);
+          const lrc = k === 'video' ? null : lrcs.get((f.path + splitName(f.name)[0]).toLowerCase());
+          const old = known.get(f.id);
+          if (old) {
+            if (lrc && !old.cloud.lrcId) { old.cloud.lrcId = lrc.id; old.cloud.lrcRk = lrc.rk; await save(old); attached++; }
+            continue;
+          }
+          if (hidden.has(f.id)) continue;
+          let base = splitName(f.name)[0], num = '';
+          const lead = base.match(/^(\d{5})(?:\s*[-_. ]\s*)(.+)$/);     // "12345 - Artist - Title" keeps its own number on every device
+          if (lead && +lead[1] > 0 && !used.has(lead[1])) { num = lead[1]; base = lead[2]; }
+          const names = namesFrom(base);
+          if (!num) num = freeNum();
+          used.add(num);
+          const song = { id: uid(), num, kind: k, fileName: f.name, size: f.size, blob: null, title: names.title || base, artist: names.artist, lrc: null, builtIn: false, offset: 0, added: Date.now(), sung: 0,
+            cloud: { id: f.id, rk: f.rk, lrcId: lrc ? lrc.id : '', lrcRk: lrc ? lrc.rk : '' } };
+          S.songs.push(song); await save(song); added++;
+        }
+        let gone = 0;                                                // taken out of the folder, and never copied here: drop it from the book
+        for (const s of S.songs.slice()) {
+          if (!s.cloud || seen.has(s.cloud.id) || s.blob || S.cur === s) continue;
+          S.songs = S.songs.filter((x) => x !== s); S.queue = S.queue.filter((q) => q.song !== s); await store.del(s.id); gone++;
+        }
+        this.cfg.count = media.length; this.cfg.checked = Date.now(); LS.set('drive', this.cfg);
+        sortSongs(); renderAll();
+        if (!quiet || added) toast(added ? 'Added ' + added + (added === 1 ? ' song' : ' songs') + ' from Google Drive.' : 'The songbook already matches the Drive folder.');
+        return { added, attached, gone, total: media.length };
+      } finally { this.busy = false; }
+    },
+    async blob(id, rk, onPct, size) {
+      const res = await this.call('files/' + encodeURIComponent(id), { alt: 'media', supportsAllDrives: 'true' }, rk ? [id + '/' + rk] : null);
+      const total = +res.headers.get('Content-Length') || size || 0;
+      if (!res.body || !onPct || !total) return res.blob();
+      const reader = res.body.getReader(), parts = [];
+      let got = 0, last = -1;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value); got += value.length;
+        const pc = Math.min(99, Math.floor(got * 100 / total));
+        if (pc !== last) { last = pc; onPct(pc); }
+      }
+      return new Blob(parts, { type: res.headers.get('Content-Type') || '' });
+    },
+    async fetchSong(song, onPct) {                                  // copy one song to this device, with its lyrics file
+      if (song.blob || !song.cloud) return;
+      if (!this.cfg.key) throw new Error('This song is in Google Drive. Add the Drive key again under Add songs.');
+      const blob = await this.blob(song.cloud.id, song.cloud.rk, onPct, song.size);
+      if (!blob.size) throw new Error('Google Drive sent an empty file.');
+      let lrc = null;
+      if (song.cloud.lrcId && !song.lrc) { try { lrc = await (await this.blob(song.cloud.lrcId, song.cloud.lrcRk)).text(); } catch (e) {} }
+      if (song.kind === 'midi') { try { song.builtIn = E.extractMidiLyrics(E.parseMidi(await blob.arrayBuffer())).lines.length > 0; } catch (e) {} }
+      if (lrc && E.parseLrc(lrc).lines.length) song.lrc = lrc;
+      song.blob = blob; song.size = blob.size;
+      await save(song);
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    },
+  };
+  function renderDrive(msg, bad) {
+    const st = $('drvStatus');
+    $('drvLink').value = Drive.cfg.link || ''; $('drvKey').value = Drive.cfg.key || '';
+    const n = S.songs.filter((s) => s.cloud).length, here = S.songs.filter((s) => s.cloud && s.blob).length;
+    st.style.color = bad ? 'var(--rose)' : 'var(--mute)';
+    st.textContent = msg || (Drive.on() ? n + (n === 1 ? ' song' : ' songs') + ' from Google Drive in the songbook, ' + here + ' copied to this device.' : 'Not connected yet.');
+    $('drvOff').hidden = !Drive.on();
+    $('addDriveNote').textContent = Drive.on() ? 'Connected. ' + n + (n === 1 ? ' song' : ' songs') + ' from your folder.' : 'Keep your songs in one Drive folder and every device shows the same songbook.';
+  }
+  async function driveCheck() {
+    const link = $('drvLink').value.trim(), key = $('drvKey').value.trim();
+    if (!Drive.parse(link)) { renderDrive('That does not look like a Google Drive folder link. Open the folder in Drive, choose Share, then Copy link.', true); $('drvLink').value = link; $('drvKey').value = key; return; }
+    if (key.length < 20) { renderDrive('Paste the key from Google Cloud. It is a long line of letters and numbers.', true); $('drvLink').value = link; $('drvKey').value = key; return; }
+    Drive.cfg = Object.assign({}, Drive.cfg, { link, key }); LS.set('drive', Drive.cfg);
+    renderDrive('Looking in the folder…'); $('drvGo').disabled = true;
+    try {
+      const r = await Drive.sync(false);
+      if (r) renderDrive(r.total ? 'Found ' + r.total + (r.total === 1 ? ' song' : ' songs') + ' in the folder' + (r.added ? ', ' + r.added + ' new.' : '. Nothing new.') : 'The folder has no song files yet. Put MIDI, KAR, MP3 or video files in it and check again.');
+    } catch (e) { renderDrive(e.message, true); }
+    $('drvGo').disabled = false;
+  }
+
   const M = { song: null, file: null, kind: null, timed: false, mode: 'line', lines: [], units: [], marks: [], rate: 1, player: null, started: false, lrc: '', tick: null };
   function makerStep(n) {
     for (let i = 1; i <= 4; i++) $('mk' + i).hidden = i !== n;
@@ -1124,6 +1303,12 @@
     for (const id of ['mkErr1', 'mkErr2']) $(id).hidden = true;
     makerStep(1);
     openDialog('dlgMake');
+    if (song && online(song)) {
+      $('mkFileName').textContent = 'Getting the song from Google Drive…';
+      try { await Drive.fetchSong(song); } catch (e) { toast(e.message); closeDialog('dlgMake'); return; }
+      if (M.song !== song) return;
+      $('mkFileName').textContent = 'Music: ' + (song.fileName || song.title);
+    }
     if (song && hasLyrics(song)) {                              // start from the words the song already has
       try {
         const lines = song.lrc ? E.parseLrc(song.lrc).lines : E.extractMidiLyrics(E.parseMidi(await song.blob.arrayBuffer())).lines;
@@ -1459,13 +1644,17 @@
       const gone = () => { this.conns.delete(c); renderRemote(); };
       c.on('open', () => {
         this.conns.add(c);
-        try { c.send({ t: 'hello', v: 1 }); c.send(this.songsMsg()); c.send(this.stateMsg()); } catch (e) {}
+        try { c.send({ t: 'hello', v: 1 }); this.sendSongs(c, this.songsMsg()); c.send(this.stateMsg()); } catch (e) {}
         renderRemote();
       });
       c.on('data', (m) => { try { this.handle(c, m); } catch (e) {} });
       c.on('close', gone); c.on('error', gone);
     },
     songsMsg() { return { t: 'songs', songs: S.songs.map((x) => [x.id, x.num, x.title, x.artist || '', x.kind]) }; },
+    sendSongs(c, msg) {                                           // a long songbook goes in pieces: one message has to stay small
+      const all = msg.songs, STEP = 400;
+      for (let i = 0; i < all.length || i === 0; i += STEP) c.send({ t: 'songs', first: i === 0, last: i + STEP >= all.length, songs: all.slice(i, i + STEP) });
+    },
     stateMsg() {
       const p = S.player;
       return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title, artist: S.cur.artist || '' } : null, playing: !!(p && p.state === 'playing'),
@@ -1476,7 +1665,7 @@
       const songs = this.songsMsg(), state = this.stateMsg(), a = JSON.stringify(songs), b = JSON.stringify(state);
       for (const c of this.conns) {
         if (!c.open) continue;
-        try { if (a !== this.lastSongs) c.send(songs); if (b !== this.lastState) c.send(state); } catch (e) {}
+        try { if (a !== this.lastSongs) this.sendSongs(c, songs); if (b !== this.lastState) c.send(state); } catch (e) {}
       }
       this.lastSongs = a; this.lastState = b;
     },
@@ -1746,6 +1935,8 @@
     E.setTone(S.bass, S.treble); renderSound();
     applyPrefs(); BG.load(); renderMic(); renderTakes();
     renderRemote(); if (WEB && P.remote === true) Remote.start();
+    renderDrive();
+    if (WEB && Drive.on()) setTimeout(() => { Drive.sync(true).then(() => renderDrive(), () => {}); }, 2500);   // pick up songs added to the folder since last time
     if (TV) setTimeout(() => navFocus(navStart(document.body, navItems(document.body))), 300);
     try { E.loadVoice().then(renderSound, renderSound); renderSound(); } catch (e) {}
   })();
