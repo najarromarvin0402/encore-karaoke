@@ -1,0 +1,88 @@
+name: Build Android TV app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      # Android only updates an installed app when the new file is signed with the same key.
+      # With the two repository secrets set, every build uses that one private key.
+      # Without them, each build gets a new throwaway key, so an update needs an uninstall first.
+      - name: Choose the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ENCORE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ENCORE_KEYSTORE_PASSWORD }}
+        run: |
+          KEY="$RUNNER_TEMP/encore.p12"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KEY"
+            echo "ENCORE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "Signing with the private key from the repository secrets."
+          else
+            PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore "$KEY" -storetype PKCS12 -alias encore -keyalg RSA -keysize 2048 -validity 10950 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=Encore Karaoke" >/dev/null 2>&1
+            echo "ENCORE_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+            echo "No signing secrets are set: signing with a throwaway key made for this build only."
+          fi
+          echo "ENCORE_KEYSTORE=$KEY" >> "$GITHUB_ENV"
+
+      - name: Build the app
+        working-directory: android
+        env:
+          ENCORE_VERSION_CODE: ${{ github.run_number }}
+          ENCORE_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Check and name the file
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk encore-karaoke-tv.apk
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs encore-karaoke-tv.apk | head -3
+          "$BT/aapt2" dump badging encore-karaoke-tv.apk | grep -E "^package|sdkVersion|leanback|launchable|uses-permission|uses-feature" || true
+          ls -la encore-karaoke-tv.apk
+          rm -f "$ENCORE_KEYSTORE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encore-karaoke-tv
+          path: encore-karaoke-tv.apk
+
+      - name: Publish as the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Install this file on an Android TV, phone or tablet. Build 1.0.${{ github.run_number }}."
+          if gh release view tv-latest >/dev/null 2>&1; then
+            gh release upload tv-latest encore-karaoke-tv.apk --clobber
+            gh release edit tv-latest --notes "$NOTES"
+          else
+            gh release create tv-latest encore-karaoke-tv.apk --title "Encore Karaoke for Android TV" --notes "$NOTES" --latest
+          fi

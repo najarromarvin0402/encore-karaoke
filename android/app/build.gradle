@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The same signing key has to be used for every build, or the TV refuses to update the app.
+// The automatic build passes it in; a build on your own computer falls back to the debug key.
+def keyFile = System.getenv("ENCORE_KEYSTORE") ? file(System.getenv("ENCORE_KEYSTORE")) : null
+
+android {
+    namespace 'io.github.najarromarvin0402.encore'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.najarromarvin0402.encore'
+        minSdk 23
+        targetSdk 35
+        versionCode((System.getenv("ENCORE_VERSION_CODE") ?: "1") as int)
+        versionName(System.getenv("ENCORE_VERSION_NAME") ?: "1.0")
+    }
+
+    signingConfigs {
+        if (keyFile != null && keyFile.exists()) {
+            shared {
+                storeFile keyFile
+                storePassword System.getenv("ENCORE_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ENCORE_KEY_ALIAS") ?: "encore"
+                keyPassword System.getenv("ENCORE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.findByName("shared") ?: signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
