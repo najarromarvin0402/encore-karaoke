@@ -531,6 +531,7 @@
   function renderBook() {
     const q = $('search').value.trim().toLowerCase();
     const list = $('songList');
+    const keep = keepFocus(list);
     list.textContent = '';
     renderFilters();
     let shown = 0;
@@ -543,6 +544,7 @@
       li.append(heartBtn(s), r, iconBtn('i-more', 'More for ' + s.title, (ev) => openMenu(ev.currentTarget, s), true));
       list.appendChild(li);
     }
+    keep();
     const empty = $('bookEmpty');
     empty.hidden = shown > 0;
     empty.textContent = !S.songs.length ? 'Your songbook is empty. Choose Add songs to bring in your music.'
@@ -552,8 +554,21 @@
       : S.filter === 'list' ? (curPlaylist() ? 'This playlist is empty. Add songs from the ⋯ menu on any song.' : 'Make a playlist, then add songs from the ⋯ menu on any song.')
       : 'No songs match. Try another word.';
   }
+  /* redrawing a list throws its buttons away; put the highlight back on the same button of the same row */
+  function keepFocus(list) {
+    const a = document.activeElement;
+    if (!a || !list.contains(a)) return () => {};
+    const row = Array.from(list.children).indexOf(a.closest('li')), cls = a.className;
+    return () => {
+      const li = list.children[Math.min(row, list.children.length - 1)];
+      if (!li) { if (TV) restoreFocus(); return; }
+      const same = Array.from(li.querySelectorAll('button')).find((b) => b.className === cls) || li.querySelector('button');
+      if (same) same.focus();
+    };
+  }
   function renderQueue() {
     const list = $('queueList');
+    const keep = keepFocus(list);
     list.textContent = '';
     S.queue.forEach((item, i) => {
       const li = songRow(item.song, { queue: true });
@@ -564,6 +579,7 @@
       li.append(g, iconBtn('i-x', 'Remove from the queue', () => { S.queue.splice(i, 1); renderAll(); }, true));
       list.appendChild(li);
     });
+    keep();
     $('queueEmpty').hidden = S.queue.length > 0;
     const badge = $('qBadge'); badge.hidden = !S.queue.length; badge.textContent = S.queue.length;
     const up = $('upnext');
@@ -673,7 +689,9 @@
     const pop = $('soundPop');
     if (!pop.hidden) { closeSound(); return; }
     renderSound(); renderMixer(); renderMic();
-    pop.hidden = false; e.currentTarget.setAttribute('aria-expanded', 'true');
+    rememberFocus();
+    pop.hidden = false;
+    if (TV) navFocus($('bass')); e.currentTarget.setAttribute('aria-expanded', 'true');
     const r = e.currentTarget.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
     pop.style.top = Math.max(8, r.top - h - 8) + 'px';
@@ -698,8 +716,80 @@
     if (b.dataset.k === 'del') eraseDigit(); else if (b.dataset.k === 'ok') enterDigits(); else typeDigit(b.textContent);
   });
 
+  /* ---------- TV remote: the arrows move a highlight from button to button, OK presses it ---------- */
+  const TV = !!(window.ENCORE && window.ENCORE.tv);
+  function navScope() {
+    if (!$('menu').hidden) return $('menu');
+    for (const id of DIALOGS) if (!$(id).hidden) return $(id);
+    if (!$('soundPop').hidden) return $('soundPop');
+    return document.body;
+  }
+  function navItems(scope) {
+    return Array.from(scope.querySelectorAll('button, a[href], input:not([type="file"]):not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter((n) => !n.disabled && n.id !== 'numInput' && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden');
+  }
+  function navStart(scope, items) {
+    if (scope === document.body) return document.querySelector('#songList .btn.hot') || items[0];
+    return items.find((n) => !n.hasAttribute('data-close')) || items[0];
+  }
+  function navFocus(n) { if (n) { n.focus(); if (n.scrollIntoView) n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }
+  function navMove(dir) {
+    const scope = navScope(), items = navItems(scope);
+    if (!items.length) return;
+    const cur = document.activeElement;
+    if (!cur || !items.includes(cur)) { navFocus(navStart(scope, items)); return; }
+    const a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const gap = (lo1, hi1, lo2, hi2) => Math.max(0, lo2 - hi1, lo1 - hi2);       // 0 when the two spans overlap
+    let best = null, bestScore = Infinity;
+    for (const n of items) {
+      if (n === cur) continue;
+      const b = n.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      let ahead, aside, drift;
+      if (dir === 'right') { ahead = b.left - a.right; aside = gap(a.top, a.bottom, b.top, b.bottom); drift = Math.abs(by - ay); if (bx <= ax) continue; }
+      else if (dir === 'left') { ahead = a.left - b.right; aside = gap(a.top, a.bottom, b.top, b.bottom); drift = Math.abs(by - ay); if (bx >= ax) continue; }
+      else if (dir === 'down') { ahead = b.top - a.bottom; aside = gap(a.left, a.right, b.left, b.right); drift = Math.abs(bx - ax); if (by <= ay) continue; }
+      else { ahead = a.top - b.bottom; aside = gap(a.left, a.right, b.left, b.right); drift = Math.abs(bx - ax); if (by >= ay) continue; }
+      if (ahead < -4) continue;                                                   // it overlaps in the direction of travel: not really "that way"
+      const score = Math.max(0, ahead) + aside * 3 + drift * 0.15;
+      if (score < bestScore) { bestScore = score; best = n; }
+    }
+    navFocus(best);
+  }
+  let opener = null;                          // where the highlight was before a panel opened
+  const rememberFocus = () => { const a = document.activeElement; if (a && a !== document.body && navScope() === document.body) opener = a; };
+  function restoreFocus() {
+    if (!TV) return;
+    setTimeout(() => {
+      const scope = navScope(), items = navItems(scope);
+      if (items.includes(document.activeElement)) return;
+      navFocus(opener && items.includes(opener) ? opener : navStart(scope, items));
+    }, 0);
+  }
+  /* the Android app calls these: Back closes whatever is open, and leaving the app stops the music */
+  window.encoreBack = () => {
+    if (!$('menu').hidden) { closeMenu(); restoreFocus(); return true; }
+    for (const id of DIALOGS) if (!$(id).hidden) { closeDialog(id); restoreFocus(); return true; }
+    if (!$('soundPop').hidden) { closeSound(); restoreFocus(); return true; }
+    if (S.digits) { S.digits = ''; renderDigits(); return true; }
+    return false;
+  };
+  window.encorePause = () => { if (S.player && S.player.state === 'playing') S.player.pause(); };
+
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'MediaPlayPause' || e.key === 'MediaPlay' || e.key === 'MediaPause') { togglePlay(); e.preventDefault(); return; }
+    if (e.key === 'MediaTrackNext' || e.key === 'MediaFastForward') { nextPressed(); e.preventDefault(); return; }
+    if (e.key === 'MediaTrackPrevious' || e.key === 'MediaRewind') { restart(); e.preventDefault(); return; }
+    if (e.key === 'MediaStop') { if (S.cur) toIdle(); e.preventDefault(); return; }
+    if (TV && /^Arrow/.test(e.key)) {
+      const t = e.target, side = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      const field = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)));
+      if (side && t && t.tagName === 'INPUT' && t.type === 'range') return;       // left and right move a slider
+      if (side && field && t.value) return;                                       // and the cursor inside text
+      e.preventDefault();
+      navMove(e.key.slice(5).toLowerCase());
+      return;
+    }
     if (!$('dlgMake').hidden && !$('mk3').hidden) {
       if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); makerTap(); } else if (e.key === 'Backspace') { e.preventDefault(); makerUndo(); }
       return;
@@ -730,8 +820,13 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(redrawSlots).catch(() => {});
 
   /* ---------- dialogs and the row menu ---------- */
-  function openDialog(id) { closeMenu(); $(id).hidden = false; const f = $(id).querySelector('button.primary, input'); if (f) f.focus(); }
-  function closeDialog(id) { $(id).hidden = true; if (id === 'dlgMake') makerStop(); }
+  function openDialog(id) {
+    rememberFocus(); closeMenu();
+    $(id).hidden = false;
+    const f = $(id).querySelector('button.primary, input:not([type="file"])');
+    if (f && f.getClientRects().length) f.focus(); else if (TV) navFocus(navStart($(id), navItems($(id))));
+  }
+  function closeDialog(id) { $(id).hidden = true; if (id === 'dlgMake') makerStop(); restoreFocus(); }
   document.querySelectorAll('.veil').forEach((v) => {
     v.addEventListener('mousedown', (e) => { if (e.target === v) closeDialog(v.id); });
     v.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeDialog(v.id)));
@@ -752,6 +847,7 @@
         pl.songIds.push(song.id); savePlaylists(); renderBook(); toast('Added to ' + pl.name + '.');
       });
       add('New playlist…', () => { closeMenu(); openName(song); });
+      if (TV) navFocus(m.querySelector('button'));
     });
     if (S.filter === 'list' && curPlaylist()) add('Take out of this playlist', () => {
       const pl = curPlaylist(); closeMenu();
@@ -760,7 +856,9 @@
     const del = add('Delete song', () => {
       if (del.dataset.sure) { closeMenu(); deleteSong(song); } else { del.dataset.sure = '1'; del.textContent = 'Press again to delete'; }
     }, 'danger');
+    rememberFocus();
     m.hidden = false;
+    if (TV) navFocus(m.querySelector('button'));
     const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
     m.style.left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw)) + 'px';
     m.style.top = (r.bottom + mh + 8 > window.innerHeight ? Math.max(8, r.top - mh - 4) : r.bottom + 4) + 'px';
@@ -1505,6 +1603,7 @@
     requestAnimationFrame(frame);
     E.setTone(S.bass, S.treble); renderSound();
     applyPrefs(); BG.load(); renderMic(); renderTakes();
+    if (TV) setTimeout(() => navFocus(navStart(document.body, navItems(document.body))), 300);
     try { E.loadVoice().then(renderSound, renderSound); renderSound(); } catch (e) {}
   })();
 

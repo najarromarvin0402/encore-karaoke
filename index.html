@@ -9,7 +9,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<script>window.ENCORE = { standalone: true };</script>
+<script>
+/* The Android TV app adds "EncoreTV" to the browser's name. Adding ?tv=1 to the address shows the same TV mode on a computer. */
+window.ENCORE = { standalone: true, tv: /EncoreTV/.test(navigator.userAgent) || /[?&]tv=1/.test(location.search), app: /Encore(TV|App)/.test(navigator.userAgent) };
+if (window.ENCORE.tv) {
+  document.documentElement.classList.add('tv');
+  document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=1120');
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Figtree:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -31,6 +38,9 @@ button{cursor:pointer}
 :root[data-skin="plum"]{--ink:#1a1024;--deck:#231733;--rail:#302046;--edge:#4a3466;--stage:#0f0817;--glow:#472a6b}
 :root[data-skin="rose"]{--ink:#24101a;--deck:#301624;--rail:#421f31;--edge:#643249;--stage:#16080f;--glow:#6b2a47}
 :root[data-skin="charcoal"]{--ink:#15171a;--deck:#1d2024;--rail:#282c31;--edge:#3d4349;--stage:#0b0c0e;--glow:#33393f}
+html.tv :focus{outline:3px solid var(--gold);outline-offset:2px}
+html.tv #btnInstall,html.tv #pickFolder,html.tv #btnFull,html.tv .numinput{display:none!important}
+html.tv .song .btn{padding:8px 12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
