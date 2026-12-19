@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encore remote</title>
+<meta name="theme-color" content="#0e1a22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one thumb-reachable column. What is playing and its controls stay on top, the song list scrolls under it. */
+:root{color-scheme:dark;--ink:#0e1a22;--deck:#14252e;--rail:#1c323d;--edge:#2c4957;--paper:#f4efe4;--mute:#9db2ba;--gold:#ffb82e;--rose:#ff5c7a;
+  --display:"Unbounded","Trebuchet MS",sans-serif;--body:"Figtree","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--ink);color:var(--paper);font:500 16px/1.45 var(--body);display:grid;grid-template-rows:auto minmax(0,1fr)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.btn{border:1px solid var(--edge);background:var(--rail);border-radius:10px;padding:10px 14px;font-weight:700;white-space:nowrap}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.btn.hot{background:var(--rose);border-color:var(--rose);color:#2a0009}
+.btn:disabled{opacity:.45}
+.field{width:100%;border:1px solid var(--edge);background:var(--ink);border-radius:10px;padding:11px 12px;font-size:16px}
+.field::placeholder{color:var(--mute)}
+.cap{color:var(--mute);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+
+.join{grid-row:1/-1;display:grid;place-content:center;gap:14px;padding:24px;text-align:center;max-width:420px;margin:auto}
+.join h1{margin:0;font:700 22px/1.2 var(--display)}
+.join p{margin:0;color:var(--mute)}
+.join .field{text-align:center;font:700 26px/1.2 var(--display);letter-spacing:.1em;text-transform:uppercase}
+.err{color:var(--rose);font-weight:700;min-height:1.4em}
+
+.top{background:var(--deck);border-bottom:1px solid var(--edge);padding:12px 14px;display:grid;gap:10px}
+.now{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.now b{font-size:17px;overflow-wrap:anywhere}
+.now span{color:var(--mute);font-size:13px;white-space:nowrap}
+.ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ctl .btn{flex:1 1 0;padding:12px 6px;min-width:64px}
+.dial{display:flex;align-items:center;gap:6px;flex:1 1 150px;border:1px solid var(--edge);border-radius:10px;padding:4px 4px 4px 10px;background:var(--ink)}
+.dial output{flex:1;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.dial button{width:44px;height:40px;border-radius:8px;border:0;background:var(--rail);font-weight:700;font-size:18px}
+.dial.off{opacity:.45}
+.vol{display:flex;align-items:center;gap:10px}
+.vol input{flex:1;accent-color:var(--gold)}
+.tabs{display:flex;border-top:1px solid var(--edge);margin:2px -14px -12px}
+.tabs button{flex:1;border:0;background:none;padding:12px 4px;font-weight:700;color:var(--mute);border-bottom:3px solid transparent}
+.tabs button[aria-selected="true"]{color:var(--paper);border-bottom-color:var(--gold)}
+.badge{display:inline-block;min-width:1.5em;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--rose);color:#2a0009;font-size:12px}
+
+.pane{overflow:auto;min-height:0;padding-bottom:70px}
+.search{position:sticky;top:0;background:var(--ink);padding:12px 14px;border-bottom:1px solid var(--edge);z-index:1}
+.list{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:11px 14px;border-bottom:1px solid rgba(44,73,87,.6)}
+.row .n{font:700 13px/1 var(--display);color:var(--gold);font-variant-numeric:tabular-nums}
+.row b{display:block;overflow-wrap:anywhere;line-height:1.25}
+.row small{color:var(--mute);overflow-wrap:anywhere}
+.row.q{grid-template-columns:auto minmax(0,1fr)}
+.acts{grid-column:2;display:flex;gap:8px;flex-wrap:wrap}
+.acts .btn{padding:8px 12px}
+.empty{padding:28px 18px;color:var(--mute);text-align:center}
+.form{padding:16px 14px;display:grid;gap:12px}
+.form label{display:grid;gap:5px;font-size:13px;color:var(--mute);font-weight:700}
+.form h2{margin:8px 0 0;font:700 14px/1.2 var(--display);color:var(--gold)}
+.note{pointer-events:none;position:fixed;left:12px;right:12px;bottom:14px;background:var(--paper);color:#10202a;font-weight:700;padding:11px 14px;border-radius:10px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45);z-index:5}
+.note.bad{background:var(--rose);color:#2a0009}
+.lost{background:var(--rose);color:#2a0009;font-weight:700;text-align:center;padding:6px 10px;font-size:14px}
+</style>
+</head>
+<body>
+
+<section class="join" id="join">
+  <h1>Encore remote</h1>
+  <p>Type the code shown under Phone remote on the karaoke screen.</p>
+  <input class="field" id="code" type="text" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" aria-label="Remote code">
+  <button class="btn primary" id="go" type="button">Connect</button>
+  <div class="err" id="joinErr" role="status"></div>
+</section>
+
+<header class="top" id="top" hidden>
+  <div class="lost" id="lost" hidden>Connection lost. Trying again…</div>
+  <div class="now"><b id="nowTitle">Nothing playing</b><span id="nowSub"></span></div>
+  <div class="ctl">
+    <button class="btn" id="bRestart" type="button">Restart</button>
+    <button class="btn primary" id="bToggle" type="button">Play</button>
+    <button class="btn" id="bNext" type="button">Next</button>
+    <button class="btn" id="bStop" type="button">Stop</button>
+  </div>
+  <div class="ctl">
+    <div class="dial" id="dKey"><span class="cap">Key</span><button id="keyDown" type="button" aria-label="Lower the key">−</button><output id="keyOut">0</output><button id="keyUp" type="button" aria-label="Raise the key">+</button></div>
+    <div class="dial"><span class="cap">Tempo</span><button id="tempoDown" type="button" aria-label="Slower">−</button><output id="tempoOut">100%</output><button id="tempoUp" type="button" aria-label="Faster">+</button></div>
+  </div>
+  <label class="vol" for="vol"><span class="cap">Volume</span><input id="vol" type="range" min="0" max="100" value="80"></label>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="true" data-tab="songs">Songs</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="queue">Queue<span class="badge" id="qBadge" hidden>0</span></button>
+    <button type="button" role="tab" aria-selected="false" data-tab="more">Add</button>
+  </div>
+</header>
+
+<main class="pane" id="pane" hidden>
+  <div id="tab-songs">
+    <div class="search"><input class="field" id="search" type="search" placeholder="Search by title, artist or number" autocomplete="off"></div>
+    <ul class="list" id="songs"></ul>
+    <div class="empty" id="songsEmpty" hidden></div>
+  </div>
+  <div id="tab-queue" hidden>
+    <ul class="list" id="queue"></ul>
+    <div class="empty" id="queueEmpty">No songs reserved yet.</div>
+  </div>
+  <div id="tab-more" hidden>
+    <div class="form">
+      <h2>Add a YouTube karaoke video</h2>
+      <label for="ytUrl">YouTube link<input class="field" id="ytUrl" type="url" placeholder="Paste the link here" autocomplete="off"></label>
+      <label for="ytTitle">Song title (leave empty to use the video's title)<input class="field" id="ytTitle" type="text" autocomplete="off"></label>
+      <button class="btn primary" id="ytSend" type="button">Add and reserve</button>
+      <h2>Message on the screen</h2>
+      <label for="msg">Shown on the karaoke screen for a few seconds<input class="field" id="msg" type="text" maxlength="90" placeholder="Happy birthday, Lola!" autocomplete="off"></label>
+      <button class="btn" id="msgSend" type="button">Send</button>
+      <h2>This remote</h2>
+      <button class="btn" id="leave" type="button">Disconnect and use another code</button>
+    </div>
+  </div>
+</main>
+
+<div class="note" id="note" role="status" hidden></div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="remote.js"></script>
+</body>
+</html>

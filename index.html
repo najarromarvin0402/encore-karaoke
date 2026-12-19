@@ -83,6 +83,7 @@ html.tv .song .btn{padding:8px 12px}
   <div class="brand"><svg><use href="#i-mic"/></svg><span>Encore <small>home karaoke</small></span></div>
   <button class="btn primary" id="btnAdd" type="button">Add songs</button>
   <button class="btn" id="btnMake" type="button">Make a song</button>
+  <button class="btn" id="btnRemote" type="button" hidden>Phone remote</button>
   <button class="btn" id="btnSettings" type="button">Settings</button>
   <button class="btn" id="btnInstall" type="button" hidden>Install as app</button>
 </header>
@@ -117,6 +118,7 @@ html.tv .song .btn{padding:8px 12px}
 .stage[data-lypos="bottom"] .lyrics{justify-content:flex-end;padding-bottom:9%}
 .stage[data-lypos="bottom"] .skip{bottom:auto;top:14%}
 .scorecard small{max-width:52ch}
+.guestmsg{position:absolute;left:50%;top:6%;transform:translateX(-50%);max-width:86%;background:var(--gold);color:#1d1400;font:800 clamp(18px,3.2cqw,40px)/1.2 var(--lyric);padding:.3em .8em;border-radius:.5em;text-align:center;overflow-wrap:anywhere;z-index:4;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .pitch{position:absolute;left:4%;bottom:11%;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--mute);background:rgba(4,9,13,.6);border-radius:99px;padding:4px 12px 4px 8px}
 .pitch i{width:12px;height:12px;border-radius:50%;background:var(--edge)}
 .stage[data-lypos="bottom"] .pitch{bottom:auto;top:14%}
@@ -214,6 +216,7 @@ html.tv .song .btn{padding:8px 12px}
       <button class="btn skip" id="btnSkip" type="button" hidden>Skip the music</button>
       <div class="interlude" id="interlude" hidden>♪ music ♪</div>
       <div class="pitch" id="pitchDot" hidden><i></i><span>On pitch</span></div>
+      <div class="guestmsg" id="guestMsg" hidden></div>
       <div class="layer ytlayer"><div id="ytPlayer"></div></div>
       <div class="layer linkcard">
         <div class="num" id="lkNum"></div>
@@ -543,6 +546,26 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
   </div>
 </div>
 
+<!-- Phone remote -->
+<div class="veil" id="dlgRemote" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="remH">
+    <div class="head"><h2 id="remH">Phone remote</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <p>Search, reserve and control the songs on this screen from a phone. The phone needs the internet; it does not have to be on the same Wi-Fi.</p>
+    <div class="setrow"><span class="cap">Phone remote</span><div class="seg" id="remOn"></div><span id="remStatus" style="font-weight:700"></span></div>
+    <div id="remBox" style="display:grid;gap:14px;justify-items:center;text-align:center">
+      <canvas id="remQr" width="264" height="264" style="background:#fff;border-radius:12px;width:220px;height:220px" aria-label="QR code for the phone remote"></canvas>
+      <div>
+        <div class="cap">Scan with the phone's camera, or open</div>
+        <div id="remLink" style="font-weight:700;overflow-wrap:anywhere"></div>
+        <div class="cap" style="margin-top:8px">and type this code</div>
+        <div id="remCode" style="font:700 30px/1.2 var(--display);color:var(--gold);letter-spacing:.08em"></div>
+      </div>
+      <div class="row" style="justify-content:center"><button class="btn ghost" id="remNew" type="button">Make a new code</button></div>
+      <p style="font-size:13px">Anyone with the code can reserve and skip songs here. Making a new code disconnects every phone.</p>
+    </div>
+  </div>
+</div>
+
 <!-- Replays -->
 <div class="veil" id="dlgTakes" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="takesH">
@@ -594,6 +617,8 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
 
 <script src="vendor/webaudio-tinysynth.min.js"></script>
 <script src="spessa.min.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="engine.js"></script>
 <script src="mic.js"></script>
 <script src="app.js"></script>

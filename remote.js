@@ -1,0 +1,159 @@
+/* Encore remote: a phone page that connects straight to a karaoke screen and sends it commands. */
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
+  const clean = (t) => String(t || '').toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 8);
+
+  const R = { peer: null, conn: null, code: '', songs: [], state: null, wanted: false, retry: null, tries: 0, everOpen: false };
+
+  let noteTimer = null;
+  function note(text, bad) {
+    const n = $('note'); n.textContent = text; n.classList.toggle('bad', !!bad); n.hidden = false;
+    clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, 3200);
+  }
+  function show(connected) { $('join').hidden = connected; $('top').hidden = !connected; $('pane').hidden = !connected; }
+  const send = (m) => { if (R.conn && R.conn.open) { try { R.conn.send(m); return true; } catch (e) {} } note('Not connected to the screen right now.', true); return false; };
+
+  function connect(code) {
+    R.code = clean(code);
+    if (R.code.length !== 8) { $('joinErr').textContent = 'The code has eight letters and numbers.'; return; }
+    R.wanted = true; R.tries = 0; R.everOpen = false;
+    $('joinErr').textContent = 'Connecting…'; $('go').disabled = true;
+    open();
+  }
+  function open() {
+    clearTimeout(R.retry);
+    if (!window.Peer) { fail('The remote could not load. Check the internet connection and reload.'); return; }
+    if (R.peer) { try { R.peer.destroy(); } catch (e) {} }
+    const peer = R.peer = new window.Peer(Object.assign({ debug: 0 }, window.ENCORE_PEER || {}));
+    peer.on('open', () => {
+      const conn = R.conn = peer.connect('encore-kara-' + R.code.toLowerCase(), { reliable: true, serialization: 'json' });
+      const giveUp = setTimeout(() => { if (!conn.open) again('The screen did not answer.'); }, 12000);
+      conn.on('open', () => {
+        clearTimeout(giveUp);
+        R.tries = 0; R.everOpen = true;
+        store.set('code', R.code);
+        if (location.hash.slice(1) !== R.code) { try { history.replaceState(null, '', '#' + R.code); } catch (e) {} }
+        $('lost').hidden = true; $('go').disabled = false; $('joinErr').textContent = '';
+        show(true);
+      });
+      conn.on('data', onData);
+      conn.on('close', () => again('The connection closed.'));
+      conn.on('error', () => again('The connection failed.'));
+    });
+    peer.on('error', (e) => {
+      if (e && e.type === 'peer-unavailable') {
+        const why = 'No karaoke screen is using this code right now. Check the code, and that Phone remote is on.';
+        if (R.everOpen && R.tries < 20) again(why); else fail(why);       // a wrong code should say so at once; a screen that left, after about two minutes
+      }
+      else again('Could not reach the connection service. Check the internet.');
+    });
+    peer.on('disconnected', () => { if (R.wanted && !(R.conn && R.conn.open)) again('The connection dropped.'); });
+  }
+  function again(why) {
+    if (!R.wanted) return;
+    clearTimeout(R.retry);
+    R.tries++;
+    if (!R.everOpen && R.tries >= 2) { fail(why); return; }               // never got through: back to the code box
+    if (R.everOpen) $('lost').hidden = false;
+    R.retry = setTimeout(open, Math.min(8000, 1500 * R.tries));
+  }
+  function fail(why) {
+    R.wanted = false; clearTimeout(R.retry);
+    if (R.peer) { try { R.peer.destroy(); } catch (e) {} R.peer = null; }
+    R.conn = null;
+    show(false);
+    $('go').disabled = false; $('joinErr').textContent = why;
+  }
+
+  function onData(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'songs' && Array.isArray(m.songs)) { R.songs = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] })); renderSongs(); }
+    else if (m.t === 'state') { R.state = m; renderState(); }
+    else if (m.t === 'note') note(String(m.text || ''), !m.ok);
+  }
+
+  function renderState() {
+    const s = R.state; if (!s) return;
+    $('nowTitle').textContent = s.cur ? s.cur.title : 'Nothing playing';
+    $('nowSub').textContent = s.cur ? s.cur.num + (s.playing ? '' : ' · paused') : '';
+    $('bToggle').textContent = s.playing ? 'Pause' : 'Play';
+    $('keyOut').textContent = (s.key > 0 ? '+' : '') + s.key;
+    $('tempoOut').textContent = s.tempo + '%';
+    $('dKey').classList.toggle('off', !!s.cur && !s.canKey);
+    if (document.activeElement !== $('vol')) $('vol').value = s.volume;
+    const q = s.queue || [], list = $('queue');
+    list.textContent = '';
+    q.forEach((item, i) => {
+      const li = el('li', 'row');
+      const t = el('div'); t.append(el('b', '', String(item[2])), el('small', '', i === 0 ? 'Up next' : 'Number ' + (i + 1) + ' in line'));
+      const first = el('button', 'btn', 'Sing next'); first.type = 'button'; first.hidden = i === 0;
+      first.addEventListener('click', () => send({ c: 'top', qid: item[0] }));
+      const rm = el('button', 'btn', 'Remove'); rm.type = 'button';
+      rm.addEventListener('click', () => send({ c: 'remove', qid: item[0] }));
+      const acts = el('div', 'acts'); acts.append(first, rm);
+      li.classList.add('q');
+      li.append(el('span', 'n', String(item[1])), t, acts);
+      list.appendChild(li);
+    });
+    $('queueEmpty').hidden = q.length > 0;
+    $('qBadge').hidden = !q.length; $('qBadge').textContent = q.length;
+  }
+  function renderSongs() {
+    const q = $('search').value.trim().toLowerCase(), list = $('songs');
+    list.textContent = '';
+    let shown = 0;
+    for (const s of R.songs) {
+      if (q && !(s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || s.num.includes(q))) continue;
+      if (++shown > 300) break;
+      const li = el('li', 'row');
+      const t = el('div'); t.append(el('b', '', s.title), el('small', '', s.artist || (s.kind === 'link' ? 'YouTube' : '')));
+      const r = el('button', 'btn hot', 'Reserve'); r.type = 'button';
+      r.addEventListener('click', () => send({ c: 'reserve', id: s.id }));
+      li.append(el('span', 'n', s.num), t, r);
+      list.appendChild(li);
+    }
+    const empty = $('songsEmpty');
+    empty.hidden = shown > 0;
+    empty.textContent = R.songs.length ? 'No songs match. Try another word.' : 'The songbook on the screen is empty.';
+  }
+
+  $('go').addEventListener('click', () => connect($('code').value));
+  $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') connect($('code').value); });
+  $('code').addEventListener('input', (e) => { const c = clean(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; });
+  $('search').addEventListener('input', renderSongs);
+  $('bToggle').addEventListener('click', () => send({ c: 'toggle' }));
+  $('bNext').addEventListener('click', () => send({ c: 'next' }));
+  $('bRestart').addEventListener('click', () => send({ c: 'restart' }));
+  $('bStop').addEventListener('click', () => send({ c: 'stop' }));
+  $('keyUp').addEventListener('click', () => send({ c: 'key', d: 1 }));
+  $('keyDown').addEventListener('click', () => send({ c: 'key', d: -1 }));
+  $('tempoUp').addEventListener('click', () => send({ c: 'tempo', d: 1 }));
+  $('tempoDown').addEventListener('click', () => send({ c: 'tempo', d: -1 }));
+  let volTimer = null;
+  $('vol').addEventListener('input', (e) => { clearTimeout(volTimer); const v = +e.target.value; volTimer = setTimeout(() => send({ c: 'volume', v }), 120); });
+  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    for (const name of ['songs', 'queue', 'more']) $('tab-' + name).hidden = name !== b.dataset.tab;
+  }));
+  $('ytSend').addEventListener('click', () => {
+    const url = $('ytUrl').value.trim();
+    if (!url) { note('Paste the YouTube link first.', true); return; }
+    if (send({ c: 'yt', url, title: $('ytTitle').value.trim(), artist: '' })) { $('ytUrl').value = ''; $('ytTitle').value = ''; }
+  });
+  $('msgSend').addEventListener('click', () => {
+    const text = $('msg').value.trim();
+    if (text && send({ c: 'msg', text })) { $('msg').value = ''; note('Sent to the screen.'); }
+  });
+  $('leave').addEventListener('click', () => { store.set('code', ''); try { history.replaceState(null, '', location.pathname); } catch (e) {} fail(''); $('code').value = ''; });
+
+  const first = clean(location.hash.slice(1)) || clean(store.get('code'));
+  if (first.length === 8) { $('code').value = first.slice(0, 4) + '-' + first.slice(4); connect(first); }
+  window.addEventListener('hashchange', () => {                           // a new QR code scanned while this page is open
+    const c = clean(location.hash.slice(1));
+    if (c.length === 8 && c !== R.code) { $('code').value = c.slice(0, 4) + '-' + c.slice(4); connect(c); }
+  });
+  window.EncoreRemote = R;
+})();

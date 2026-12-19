@@ -165,7 +165,7 @@
     if (!ok && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song. It stays until you close the page.'); }
   }
   const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes'];
+  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes', 'dlgRemote'];
   const dialogOpen = () => DIALOGS.some((id) => !$(id).hidden);
 
   /* ---------- stage ---------- */
@@ -993,12 +993,14 @@
     const m = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/.exec(url.trim());
     return m ? m[1] : (/^[A-Za-z0-9_-]{11}$/.test(url.trim()) ? url.trim() : null);
   }
-  $('ytAdd').addEventListener('click', async () => {
-    const err = $('ytErr'), id = youtubeId($('ytUrl').value), title = $('ytTitle').value.trim();
-    const bad = (m) => { err.textContent = m; err.hidden = false; };
-    if (!id) return bad('That does not look like a YouTube video link. Copy the link from the video page.');
-    if (!title && !WEB) return bad('Type the song title so you can find it in the songbook.');
-    if (S.songs.some((s) => s.yt === id)) return bad('This video is already in your songbook.');
+  /* add a YouTube video to the songbook; used by the Add songs box and by the phone remote */
+  async function addYouTube(url, title, artist) {
+    const id = youtubeId(String(url || ''));
+    title = String(title || '').trim().slice(0, 120); artist = String(artist || '').trim().slice(0, 80);
+    if (!id) return { error: 'That does not look like a YouTube video link. Copy the link from the video page.' };
+    if (!title && !WEB) return { error: 'Type the song title so you can find it in the songbook.' };
+    const have = S.songs.find((x) => x.yt === id);
+    if (have) return { error: 'This video is already in the songbook as number ' + have.num + '.', song: have };
     let found = '';
     if (!title) {
       try {
@@ -1006,10 +1008,17 @@
         if (r.ok) found = String((await r.json()).title || '').trim();
       } catch (e) {}
     }
-    const song = { id: uid(), num: nextNum(), kind: 'link', yt: id, title: title || found || 'YouTube video', autoTitle: !title && !found, artist: $('ytArtist').value.trim(), lrc: null, builtIn: false, offset: 0, added: Date.now(), sung: 0 };
+    const song = { id: uid(), num: nextNum(), kind: 'link', yt: id, title: title || found || 'YouTube video', autoTitle: !title && !found, artist, lrc: null, builtIn: false, offset: 0, added: Date.now(), sung: 0 };
     S.songs.push(song); sortSongs(); await save(song);
+    renderAll();
+    return { song };
+  }
+  $('ytAdd').addEventListener('click', async () => {
+    const err = $('ytErr');
+    const res = await addYouTube($('ytUrl').value, $('ytTitle').value, $('ytArtist').value);
+    if (res.error) { err.textContent = res.error; err.hidden = false; return; }
     $('ytUrl').value = ''; $('ytTitle').value = ''; $('ytArtist').value = ''; err.hidden = true;
-    renderAll(); closeDialog('dlgAdd'); toast('Added as number ' + song.num + '.');
+    closeDialog('dlgAdd'); toast('Added as number ' + res.song.num + '.');
   });
 
   /* ---------- lyrics from LRCLIB, a free lyrics library (site version only) ---------- */
@@ -1401,6 +1410,139 @@
     $('micPick').addEventListener('change', async (e) => { setPref('micDevice', e.target.value); Mic.deviceId = e.target.value; try { await Mic.restart(); } catch (x) { $('micMsg').textContent = x.message; } renderMic(); });
   }
 
+  /* ---------- phone remote: phones connect straight to this screen and send it commands ---------- */
+  const Remote = {
+    peer: null, conns: new Set(), status: 'off', code: LS.get('remoteCode', ''), lastState: '', lastSongs: '', timer: null, retry: null,
+    newCode() {
+      const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', rnd = new Uint32Array(8);
+      crypto.getRandomValues(rnd);
+      this.code = Array.from(rnd, (n) => abc[n % abc.length]).join('');
+      LS.set('remoteCode', this.code);
+    },
+    pretty() { return this.code.slice(0, 4) + '-' + this.code.slice(4); },
+    link() { return new URL('remote.html', location.href.split(/[?#]/)[0]).href + '#' + this.code; },
+    start() {
+      if (this.peer) return;
+      if (!window.Peer) { this.status = 'missing'; renderRemote(); return; }
+      if (!/^[A-Z2-9]{8}$/.test(this.code)) this.newCode();
+      this.status = 'connecting'; renderRemote();
+      const peer = this.peer = new window.Peer('encore-kara-' + this.code.toLowerCase(), Object.assign({ debug: 0 }, window.ENCORE_PEER || {}));
+      peer.on('open', () => { this.status = 'ready'; renderRemote(); });
+      peer.on('connection', (c) => this.accept(c));
+      peer.on('disconnected', () => {
+        if (this.peer !== peer) return;
+        this.status = 'connecting'; renderRemote();
+        clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer && !peer.destroyed) try { peer.reconnect(); } catch (e) {} }, 3000);
+      });
+      peer.on('error', (e) => {
+        if (this.peer !== peer) return;
+        const type = e && e.type;
+        if (type === 'unavailable-id') { this.status = 'taken'; this.stop(true); renderRemote(); return; }
+        if (type === 'peer-unavailable') return;                 // a phone's own problem, not ours
+        this.status = 'offline'; renderRemote();
+        if (peer.destroyed || type === 'server-error' || type === 'socket-error' || type === 'socket-closed' || type === 'network') {
+          clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer) { this.stop(true); this.start(); } }, 8000);
+        }
+      });
+      clearInterval(this.timer); this.timer = setInterval(() => this.push(), 700);
+    },
+    stop(keepStatus) {
+      clearInterval(this.timer); clearTimeout(this.retry);
+      const p = this.peer; this.peer = null;
+      for (const c of this.conns) { try { c.close(); } catch (e) {} }
+      this.conns.clear();
+      if (p) { try { p.destroy(); } catch (e) {} }
+      if (!keepStatus) this.status = 'off';
+    },
+    accept(c) {
+      if (this.conns.size >= 10) { try { c.close(); } catch (e) {} return; }
+      const gone = () => { this.conns.delete(c); renderRemote(); };
+      c.on('open', () => {
+        this.conns.add(c);
+        try { c.send({ t: 'hello', v: 1 }); c.send(this.songsMsg()); c.send(this.stateMsg()); } catch (e) {}
+        renderRemote();
+      });
+      c.on('data', (m) => { try { this.handle(c, m); } catch (e) {} });
+      c.on('close', gone); c.on('error', gone);
+    },
+    songsMsg() { return { t: 'songs', songs: S.songs.map((x) => [x.id, x.num, x.title, x.artist || '', x.kind]) }; },
+    stateMsg() {
+      const p = S.player;
+      return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title, artist: S.cur.artist || '' } : null, playing: !!(p && p.state === 'playing'),
+        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), queue: S.queue.map((q) => [q.qid, q.song.num, q.song.title]) };
+    },
+    push() {
+      if (!this.conns.size) return;
+      const songs = this.songsMsg(), state = this.stateMsg(), a = JSON.stringify(songs), b = JSON.stringify(state);
+      for (const c of this.conns) {
+        if (!c.open) continue;
+        try { if (a !== this.lastSongs) c.send(songs); if (b !== this.lastState) c.send(state); } catch (e) {}
+      }
+      this.lastSongs = a; this.lastState = b;
+    },
+    async handle(c, m) {
+      if (!m || typeof m !== 'object') return;
+      const song = () => S.songs.find((x) => x.id === m.id);
+      const reply = (text, ok) => { try { c.send({ t: 'note', text, ok: !!ok }); } catch (e) {} };
+      switch (m.c) {
+        case 'reserve': { const x = song(); if (x) { reserve(x); reply('Reserved ' + x.num + ' · ' + x.title, true); } break; }
+        case 'toggle': togglePlay(); break;
+        case 'next': nextPressed(); break;
+        case 'restart': restart(); break;
+        case 'stop': if (S.cur) toIdle(); break;
+        case 'key': nudgeKey(m.d > 0 ? 1 : -1); break;
+        case 'tempo': nudgeTempo(m.d > 0 ? 5 : -5); break;
+        case 'volume': { const v = Math.max(0, Math.min(100, Math.round(+m.v || 0))); S.volume = v; LS.set('volume', v); $('volume').value = v; if (S.player) S.player.setVolume(v / 100); break; }
+        case 'remove': S.queue = S.queue.filter((q) => q.qid !== m.qid); renderAll(); break;
+        case 'top': { const i = S.queue.findIndex((q) => q.qid === m.qid); if (i > 0) { S.queue.unshift(S.queue.splice(i, 1)[0]); renderAll(); } break; }
+        case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
+        case 'msg': showGuestMsg(m.text); break;
+      }
+      this.push();
+    },
+  };
+  let guestTimer = null;
+  function showGuestMsg(text) {
+    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    if (!text) return;
+    const box = $('guestMsg');
+    box.textContent = text; box.hidden = false;
+    clearTimeout(guestTimer); guestTimer = setTimeout(() => { box.hidden = true; }, 8000);
+  }
+  function drawQr(canvas, text) {
+    const g = canvas.getContext('2d'), size = canvas.width;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, size, size);
+    if (!window.qrcode) return;
+    const q = window.qrcode(0, 'M'); q.addData(text); q.make();
+    const n = q.getModuleCount(), cell = Math.floor(size / (n + 8)), off = Math.floor((size - cell * n) / 2);
+    g.fillStyle = '#000';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(off + c * cell, off + r * cell, cell, cell);
+  }
+  function renderRemote() {
+    if (!WEB) return;
+    $('btnRemote').hidden = false;
+    const on = P.remote === true, n = Remote.conns.size;
+    $('btnRemote').textContent = on && n ? 'Phone remote (' + n + ')' : 'Phone remote';
+    if ($('dlgRemote').hidden) return;
+    seg('remOn', [[true, 'On'], [false, 'Off']], () => P.remote === true, (v) => { setPref('remote', v); if (v) Remote.start(); else Remote.stop(); renderRemote(); });
+    $('remBox').hidden = !on;
+    $('remStatus').textContent = !on ? '' : Remote.status === 'ready' ? (n ? n + (n === 1 ? ' phone connected' : ' phones connected') : 'Ready. Waiting for a phone.')
+      : Remote.status === 'connecting' ? 'Connecting…'
+      : Remote.status === 'taken' ? 'This code is in use by another screen. Make a new code.'
+      : Remote.status === 'missing' ? 'The remote could not load. Reload the app.'
+      : Remote.status === 'offline' ? 'No internet connection. Trying again…' : '';
+    if (on) {
+      $('remCode').textContent = Remote.pretty();
+      $('remLink').textContent = Remote.link().replace(/^https?:\/\//, '').replace(/#.*$/, '');
+      drawQr($('remQr'), Remote.link());
+    }
+  }
+  $('btnRemote').addEventListener('click', () => {
+    if (P.remote == null) { setPref('remote', true); Remote.start(); }       // the first visit turns it on
+    openDialog('dlgRemote'); renderRemote();
+  });
+  $('remNew').addEventListener('click', () => { Remote.stop(); Remote.newCode(); Remote.start(); renderRemote(); });
+
   /* ---------- songbook filters and playlists ---------- */
   $('chips').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1603,6 +1745,7 @@
     requestAnimationFrame(frame);
     E.setTone(S.bass, S.treble); renderSound();
     applyPrefs(); BG.load(); renderMic(); renderTakes();
+    renderRemote(); if (WEB && P.remote === true) Remote.start();
     if (TV) setTimeout(() => navFocus(navStart(document.body, navItems(document.body))), 300);
     try { E.loadVoice().then(renderSound, renderSound); renderSound(); } catch (e) {}
   })();
