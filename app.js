@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 25;                                                  // shown in Settings, and told to remotes
+  const BUILD = 26;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -74,7 +74,7 @@
     filter: 'all', sort: LS.get('sort', 'num'), playlists: LS.get('playlists', []), pl: null, scoring: false, skipTo: 0, nameFor: null,
   };
   /* choices made in Settings and the Mixer; old saved values keep working because missing ones fall back to these */
-  const P = Object.assign({ vocalLevel: 100, duetLevel: 100, guideVoice: 'instrument', suggest: true, bank: 'standard', mic2Wanted: false, mic2Device: '', mic2Level: 100, mic2Echo: 'light', micSide: 'both', mic2Side: 'both', micMute: false, mic2Mute: false, sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
+  const P = Object.assign({ vocalOn: true, lastGuideVoice: 'aah', vocalLevel: 100, duetLevel: 100, guideVoice: 'instrument', suggest: true, bank: 'standard', mic2Wanted: false, mic2Device: '', mic2Level: 100, mic2Echo: 'light', micSide: 'both', mic2Side: 'both', micMute: false, mic2Mute: false, sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
     mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal', record: false, micWanted: false, micEcho: 'light', micLevel: 100, micMonitor: false, micDevice: '', lyPos: 'middle' }, LS.get('prefs', {}));
   if (P.score === true) P.score = 'fun'; else if (P.score === false) P.score = 'off';      // older saved choice was on or off
   if (!['fun', 'mic', 'off'].includes(P.score)) P.score = 'fun';
@@ -321,6 +321,7 @@
     renderLyOffset();
     $('dialKey').classList.toggle('off', !!p && !p.canKey);
     $('dialKey').title = p && !p.canKey ? 'Key change works on MIDI and KAR songs' : '';
+    renderVocal();
     if (!p) return;
     if (p.setGuideVoice) p.setGuideVoice(P.guideVoice === 'aah' ? 52 : P.guideVoice === 'ooh' ? 53 : -1);
     p.setVolume(S.volume / 100); p.setGuide(S.guide / 100); p.setTempo(S.tempo / 100); p.setKey(p.canKey ? S.key : 0);
@@ -434,7 +435,7 @@
       try { if (s.ctx) { const src = s.ctx.createMediaElementSource(a); g = s.ctx.createGain(); src.connect(g); g.connect(s.input); } } catch (e) { g = null; }
       return { name, el: a, gain: g, url: null, song: null, at: 0 };
     },
-    level(name) { return (name === 'vocal' ? P.vocalLevel : P.duetLevel) / 100; },
+    level(name) { return name === 'vocal' ? (P.vocalOn ? P.vocalLevel / 100 : 0) : P.duetLevel / 100; },
     load(song) {
       for (const name of ['vocal', 'duet']) {
         const blob = song && (name === 'vocal' ? song.vocal : song.duet);
@@ -471,6 +472,38 @@
       }
     },
   };
+  /* The Vocal button: the song's vocal track when it has one, otherwise a singing voice on the melody line. */
+  function vocalKind() {
+    const s = S.cur, p = S.player;
+    if (!s || !p) return '';
+    if (s.vocal) return 'track';
+    if (p.kind === 'midi' && p.hasGuide) return 'voice';
+    return '';
+  }
+  function vocalOn() { const k = vocalKind(); return k === 'track' ? !!P.vocalOn : k === 'voice' ? P.guideVoice !== 'instrument' : false; }
+  function toggleVocal(want) {
+    const k = vocalKind();
+    if (!k) { toast(S.cur ? 'This song has no vocal track or melody part. Add a vocal track from the song\'s ⋯ menu.' : 'Start a song first.'); return; }
+    const on = want == null ? !vocalOn() : !!want;
+    if (k === 'track') { setPref('vocalOn', on); Voices.apply(); }
+    else {
+      if (on) setPref('guideVoice', P.lastGuideVoice === 'ooh' ? 'ooh' : 'aah');
+      else { if (P.guideVoice !== 'instrument') setPref('lastGuideVoice', P.guideVoice); setPref('guideVoice', 'instrument'); }
+      if (on && S.guide < 60) { S.guide = 100; LS.set('guide', 100); }
+      applyControls();
+    }
+    renderVocal();
+    if (!$('dlgMix').hidden) renderMixer();
+    toast(on ? (k === 'track' ? 'Vocal track on.' : 'A voice sings the melody.') : 'Vocal off.');
+  }
+  function renderVocal() {
+    const b = $('btnVocal'), k = vocalKind();
+    b.classList.toggle('none', !k);
+    b.setAttribute('aria-pressed', String(vocalOn()));
+    b.title = k === 'track' ? 'The singer\'s vocal track on or off (V)' : k === 'voice' ? 'A voice singing the melody on or off (V)' : 'No vocal for this song';
+  }
+  $('btnVocal').addEventListener('click', () => toggleVocal());
+
   /* a vocal file goes with the song of the same name: "Song.mid" and "Song (vocal).mp3", or "Song - vocals.mp3" */
   const VOCAL_RE = /^(.*?)\s*(?:[\(\[]\s*(?:vocals?|voice|guide vocals?)\s*[\)\]]|[-_.]\s*(?:vocals?|voice))$/i;
   const vocalBase = (base) => { const m = String(base || '').match(VOCAL_RE); return m && m[1] ? m[1].trim() : ''; };
@@ -1084,7 +1117,7 @@
     const cur = S.cur;
     if (cur && cur.vocal) mk('Vocals', () => P.vocalLevel, (v) => { setPref('vocalLevel', v); Voices.apply(); }, 'The singer\'s vocal track of this song');
     if (cur && cur.duet) mk('Duet', () => P.duetLevel, (v) => { setPref('duetLevel', v); Voices.apply(); }, 'Your saved voice that sings along');
-    seg('guideVoiceSeg', [['instrument', 'Its instrument'], ['aah', 'Voice "aah"'], ['ooh', 'Voice "ooh"']], () => P.guideVoice, (v) => { setPref('guideVoice', v); applyControls(); });
+    seg('guideVoiceSeg', [['instrument', 'Its instrument'], ['aah', 'Voice "aah"'], ['ooh', 'Voice "ooh"']], () => P.guideVoice, (v) => { if (v !== 'instrument') setPref('lastGuideVoice', v); setPref('guideVoice', v); applyControls(); renderVocal(); });
     $('guideVoiceNote').textContent = p && p.kind === 'midi' && !p.hasGuide ? 'This song has no melody part to sing.' : '';
   }
   function renderSound() {
@@ -1250,6 +1283,7 @@
     else if (k === 'n') nextPressed();
     else if (k === 'r') restart();
     else if (k === 'f') fullScreen();
+    else if (k === 'v') toggleVocal();
     else if (k === 'arrowup') { nudgeKey(1); e.preventDefault(); }
     else if (k === 'arrowdown') { nudgeKey(-1); e.preventDefault(); }
     else if (k === 'arrowright') nudgeTempo(5);
@@ -2418,7 +2452,7 @@
     stateMsg() {
       const p = S.player;
       return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title.slice(0, 100), artist: (S.cur.artist || '').slice(0, 60) } : null, playing: !!(p && p.state === 'playing'),
-        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), full: !!S.full, ly: (S.cur && S.cur.offset) || 0, hasLy: !!S.lines.length, qn: S.queue.length, queue: S.queue.slice(0, 60).map((q) => [q.qid, q.song.num, q.song.title.slice(0, 100)]) };
+        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), full: !!S.full, vocal: vocalKind(), vocalOn: vocalOn(), ly: (S.cur && S.cur.offset) || 0, hasLy: !!S.lines.length, qn: S.queue.length, queue: S.queue.slice(0, 60).map((q) => [q.qid, q.song.num, q.song.title.slice(0, 100)]) };
     },
     push() {
       if (!this.conns.size) return;
@@ -2458,6 +2492,7 @@
         case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
         case 'msg': showGuestMsg(m.text); break;
         case 'full': setFull(m.on == null ? !S.full : !!m.on); break;
+        case 'vocal': toggleVocal(); break;
         case 'lyrics': nudgeLyrics(m.d > 0 ? 0.1 : -0.1); break;
         case 'find': {                                                // a remote on the relay searches here instead of holding the whole songbook
           const q = String(m.q || '').trim().slice(0, 60), out = [];

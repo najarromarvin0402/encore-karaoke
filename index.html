@@ -85,6 +85,9 @@ html.tv .song .btn{padding:8px 12px}
 .miccard .slide input{width:150px}
 .miccard .slide output{min-width:3.4em;text-align:right;color:var(--paper);text-transform:none;letter-spacing:0}
 .miccard.offcard>*:not(.mhead){opacity:.45}
+.vocalbtn{padding:6px 12px;font-size:13px}
+.vocalbtn[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.vocalbtn.none{opacity:.45}
 .btn.on{background:var(--gold);border-color:var(--gold);color:#1d1400}
 .btn.mute[aria-pressed="true"]{background:var(--rose);border-color:var(--rose);color:#2a0009}
 #micMonBtn[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#1d1400}
@@ -312,6 +315,7 @@ html.tv .song .btn{padding:8px 12px}
       </div>
       <label class="slide" for="volume">Volume <input id="volume" type="range" min="0" max="100" value="80"></label>
       <button class="btn" id="btnSound" type="button" aria-expanded="false" aria-controls="soundPop">Mixer</button>
+      <button class="btn vocalbtn" id="btnVocal" type="button" aria-pressed="false" title="Vocal on or off (V)">Vocal</button>
       <button class="icon" id="btnMic" type="button" aria-pressed="false" title="Turn the microphone on or off" aria-label="Microphone" hidden><svg><use href="#i-mic"/></svg></button>
     </div>
   </section>

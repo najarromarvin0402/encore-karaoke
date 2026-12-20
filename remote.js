@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 25;
+  const BUILD = 26;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -223,7 +223,8 @@
     $('nowTitle').textContent = s.cur ? s.cur.title : 'Nothing playing';
     $('nowSub').textContent = s.cur ? s.cur.num + (s.playing ? '' : ' · paused') : '';
     $('bToggle').textContent = s.playing ? 'Pause' : 'Play';
-    $('bFull').textContent = s.full ? 'Exit full' : 'Full screen'; $('bFull').setAttribute('aria-pressed', String(!!s.full));
+    $('bFull').textContent = s.full ? 'Exit full' : 'Full screen';
+    $('bVocal').setAttribute('aria-pressed', String(!!s.vocalOn)); $('bVocal').classList.toggle('none', !s.vocal); $('bVocal').textContent = s.vocal === 'voice' ? 'Voice' : 'Vocal'; $('bFull').setAttribute('aria-pressed', String(!!s.full));
     $('keyOut').textContent = (s.key > 0 ? '+' : '') + s.key;
     $('tempoOut').textContent = s.tempo + '%';
     const ly = +s.ly || 0; $('lyOut').textContent = (ly > 0 ? '+' : ly < 0 ? '−' : '') + Math.abs(ly).toFixed(1) + 's';
@@ -291,6 +292,7 @@
   $('bRestart').addEventListener('click', () => send({ c: 'restart' }));
   $('bStop').addEventListener('click', () => send({ c: 'stop' }));
   $('bFull').addEventListener('click', () => send({ c: 'full' }));
+  $('bVocal').addEventListener('click', () => send({ c: 'vocal' }));
   $('lyUp').addEventListener('click', () => send({ c: 'lyrics', d: 1 }));
   $('lyDown').addEventListener('click', () => send({ c: 'lyrics', d: -1 }));
   $('keyUp').addEventListener('click', () => send({ c: 'key', d: 1 }));
