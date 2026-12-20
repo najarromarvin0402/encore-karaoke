@@ -23,6 +23,10 @@ A home karaoke player that runs in the browser and installs as an app on a PC, p
 - Shows the remote's QR code and code in a corner of the stage, so a disconnected phone can scan again at any time.
 - Says each number aloud as it is typed, plays a clap after each song, and builds suspense with a drum roll before the score.
 - Remembers each song's key, tempo and lyric timing (the Lyrics control, or [ and ]) and uses them the next time it is sung.
+- A full Mixer: vertical faders for bass, drums, melody and others; bass boost, treble and echo; a fader with mute and solo for every instrument channel of the song; two microphones, each with its own device, left/right input, level, echo and mute, and a switch to put the mics on the speakers.
+- Two instrument banks to choose from: Standard (GeneralUser GS, 8 MB) and Rich (MuseScore General / MS Basic, 51 MB, downloaded the first time it is chosen).
+- Shows a suggested song to sing next (number, title and artist) on the waiting screen and near the end of a song when nobody has reserved one.
+- Phone remote for guests: search, reserve and add YouTube songs. Play, pause, skip, key, tempo, volume, the queue and messages need the admin password set on the screen (Phone remote → Admin password).
 - Lets you choose the lyric font, size and colours, the count-in, the app colours, and your own pictures or videos behind the lyrics.
 
 Songs you add stay on your device. Nothing is uploaded.
@@ -72,6 +76,7 @@ Google gives each project a daily allowance of searches. When it runs out, searc
 - Instrument sounds: GeneralUser GS by S. Christian Collins (`LICENSE-GeneralUserGS.txt`).
 - MIDI playback: SpessaSynth by Spessasus, Apache-2.0 (`LICENSE-spessasynth.txt`).
 - When a remote cannot open a direct line to the screen, it talks through a public message service instead (`relay.js`; the free public MQTT brokers run by EMQX, HiveMQ and Mosquitto). Messages are encrypted with a key made from the remote code.
+- Rich instruments: MS Basic (MuseScore_General) by S. Christian Collins, from FluidR3 by Frank Wen and FluidR3Mono by Michael Cowgill, MIT (`vendor/LICENSE-MSBasic-soundfont.md`).
 - Phone remote connection: PeerJS, MIT (`vendor/LICENSE-peerjs.txt`); QR code: qrcode-generator by Kazuhiko Arase, MIT.
 - Fallback synth: webaudio-tinysynth by g200kg, Apache-2.0 (`vendor/LICENSE-webaudio-tinysynth.txt`).
 - The two practice songs are traditional tunes, arranged for this app.

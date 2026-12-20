@@ -62,6 +62,15 @@ button{cursor:pointer}
 .row.q{grid-template-columns:auto minmax(0,1fr)}
 .acts{grid-column:2;display:flex;gap:8px;flex-wrap:wrap}
 .acts .btn{padding:8px 12px}
+.ytsearch{display:flex;gap:8px}
+.ytsearch .field{flex:1}
+.foot{padding:22px 14px 90px;display:grid;gap:12px;justify-items:center;border-top:1px solid var(--edge);margin-top:18px}
+.foot p{margin:0;color:var(--mute);font-size:12px}
+.adminrow{display:flex;gap:8px;width:min(420px,100%)}
+.adminrow .field{flex:1}
+#adminBox{display:grid;gap:10px;justify-items:center;width:100%}
+.btn.ghost{background:transparent}
+.badge.ok{background:var(--gold);color:#1d1400}
 .row.yt{grid-template-columns:1fr}
 .row.ytv{grid-template-columns:72px minmax(0,1fr) auto}
 .row.ytv img{width:72px;height:40px;object-fit:cover;border-radius:6px;background:var(--rail)}
@@ -95,23 +104,26 @@ button{cursor:pointer}
   <div class="lost" id="lost" hidden>Connection lost. Trying again…</div>
   <div class="cap" id="via" hidden>Connected through the internet relay</div>
   <div class="now"><b id="nowTitle">Nothing playing</b><span id="nowSub"></span></div>
-  <div class="ctl">
-    <button class="btn" id="bRestart" type="button">Restart</button>
-    <button class="btn primary" id="bToggle" type="button">Play</button>
-    <button class="btn" id="bNext" type="button">Next</button>
-    <button class="btn" id="bStop" type="button">Stop</button>
-    <button class="btn" id="bFull" type="button" aria-pressed="false">Full screen</button>
+  <div id="adminCtl" hidden>
+    <div class="ctl">
+      <button class="btn" id="bRestart" type="button">Restart</button>
+      <button class="btn primary" id="bToggle" type="button">Play</button>
+      <button class="btn" id="bNext" type="button">Next</button>
+      <button class="btn" id="bStop" type="button">Stop</button>
+      <button class="btn" id="bFull" type="button" aria-pressed="false">Full screen</button>
+    </div>
+    <div class="ctl">
+      <div class="dial" id="dKey"><span class="cap">Key</span><button id="keyDown" type="button" aria-label="Lower the key">−</button><output id="keyOut">0</output><button id="keyUp" type="button" aria-label="Raise the key">+</button></div>
+      <div class="dial" id="dLy"><span class="cap">Lyrics</span><button id="lyDown" type="button" aria-label="Lyrics earlier">−</button><output id="lyOut">0.0s</output><button id="lyUp" type="button" aria-label="Lyrics later">+</button></div>
+      <div class="dial"><span class="cap">Tempo</span><button id="tempoDown" type="button" aria-label="Slower">−</button><output id="tempoOut">100%</output><button id="tempoUp" type="button" aria-label="Faster">+</button></div>
+    </div>
+    <label class="vol" for="vol"><span class="cap">Volume</span><input id="vol" type="range" min="0" max="100" value="80"></label>
   </div>
-  <div class="ctl">
-    <div class="dial" id="dKey"><span class="cap">Key</span><button id="keyDown" type="button" aria-label="Lower the key">−</button><output id="keyOut">0</output><button id="keyUp" type="button" aria-label="Raise the key">+</button></div>
-    <div class="dial" id="dLy"><span class="cap">Lyrics</span><button id="lyDown" type="button" aria-label="Lyrics earlier">−</button><output id="lyOut">0.0s</output><button id="lyUp" type="button" aria-label="Lyrics later">+</button></div>
-    <div class="dial"><span class="cap">Tempo</span><button id="tempoDown" type="button" aria-label="Slower">−</button><output id="tempoOut">100%</output><button id="tempoUp" type="button" aria-label="Faster">+</button></div>
-  </div>
-  <label class="vol" for="vol"><span class="cap">Volume</span><input id="vol" type="range" min="0" max="100" value="80"></label>
   <div class="tabs" role="tablist">
     <button type="button" role="tab" aria-selected="true" data-tab="songs">Songs</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="yt">YouTube</button>
     <button type="button" role="tab" aria-selected="false" data-tab="queue">Queue<span class="badge" id="qBadge" hidden>0</span></button>
-    <button type="button" role="tab" aria-selected="false" data-tab="more">Add</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="admin" id="tabAdmin" hidden>Admin</button>
   </div>
 </header>
 
@@ -121,16 +133,23 @@ button{cursor:pointer}
     <ul class="list" id="songs"></ul>
     <div class="empty" id="songsEmpty" hidden></div>
   </div>
+  <div id="tab-yt" hidden>
+    <div class="search ytsearch"><input class="field" id="ytQ" type="search" placeholder="Song title, and the artist if you know it" autocomplete="off" enterkeyhint="search"><button class="btn primary" id="ytGo" type="button">Search</button></div>
+    <ul class="list" id="ytList"></ul>
+    <div class="empty" id="ytEmpty">Search YouTube for a karaoke version of any song. Pick one and it is added to the queue.</div>
+    <div class="form">
+      <h2>Or paste a YouTube link</h2>
+      <label for="ytUrl">YouTube link<input class="field" id="ytUrl" type="url" placeholder="Paste the link here" autocomplete="off"></label>
+      <label for="ytTitle">Song title (leave empty to use the video's title)<input class="field" id="ytTitle" type="text" autocomplete="off"></label>
+      <button class="btn" id="ytSend" type="button">Add and reserve</button>
+    </div>
+  </div>
   <div id="tab-queue" hidden>
     <ul class="list" id="queue"></ul>
     <div class="empty" id="queueEmpty">No songs reserved yet.</div>
   </div>
-  <div id="tab-more" hidden>
+  <div id="tab-admin" hidden>
     <div class="form">
-      <h2>Add a YouTube karaoke video</h2>
-      <label for="ytUrl">YouTube link<input class="field" id="ytUrl" type="url" placeholder="Paste the link here" autocomplete="off"></label>
-      <label for="ytTitle">Song title (leave empty to use the video's title)<input class="field" id="ytTitle" type="text" autocomplete="off"></label>
-      <button class="btn primary" id="ytSend" type="button">Add and reserve</button>
       <h2>Message on the screen</h2>
       <label for="msg">Shown on the karaoke screen for a few seconds<input class="field" id="msg" type="text" maxlength="90" placeholder="Happy birthday, Lola!" autocomplete="off"></label>
       <button class="btn" id="msgSend" type="button">Send</button>
@@ -141,12 +160,21 @@ button{cursor:pointer}
         <label for="drvKey" style="margin-top:12px">Google key<input class="field" id="drvKey" type="text" placeholder="AIza..." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       </div>
       <button class="btn primary" id="drvSend" type="button">Send to the screen</button>
-      <h2>This remote</h2>
-      <button class="btn" id="leave" type="button">Disconnect and use another code</button>
-      <a class="btn" href="./" style="text-align:center;text-decoration:none">Open the karaoke app on this device</a>
-      <p id="buildNo2" style="margin:0;color:var(--mute);font-size:12px"></p>
+      <h2>Admin</h2>
+      <button class="btn" id="adminLock" type="button">Lock the controls on this phone</button>
     </div>
   </div>
+  <footer class="foot">
+    <div id="adminBox">
+      <button class="btn ghost" id="adminShow" type="button">Admin</button>
+      <div class="adminrow" id="adminRow" hidden>
+        <input class="field" id="adminPw" type="password" placeholder="Admin password" autocomplete="current-password" aria-label="Admin password">
+        <button class="btn primary" id="adminGo" type="button">Unlock</button>
+      </div>
+    </div>
+    <button class="btn ghost" id="leave" type="button">Use another code</button>
+    <p id="buildNo2"></p>
+  </footer>
 </main>
 
 <div class="note" id="note" role="status" hidden></div>

@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 22;                                                  // shown in Settings, and told to remotes
+  const BUILD = 24;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -74,7 +74,7 @@
     filter: 'all', sort: LS.get('sort', 'num'), playlists: LS.get('playlists', []), pl: null, scoring: false, skipTo: 0, nameFor: null,
   };
   /* choices made in Settings and the Mixer; old saved values keep working because missing ones fall back to these */
-  const P = Object.assign({ sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
+  const P = Object.assign({ suggest: true, bank: 'standard', mic2Wanted: false, mic2Device: '', mic2Level: 100, mic2Echo: 'light', micSide: 'both', mic2Side: 'both', micMute: false, mic2Mute: false, sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
     mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal', record: false, micWanted: false, micEcho: 'light', micLevel: 100, micMonitor: false, micDevice: '', lyPos: 'middle' }, LS.get('prefs', {}));
   if (P.score === true) P.score = 'fun'; else if (P.score === false) P.score = 'off';      // older saved choice was on or off
   if (!['fun', 'mic', 'off'].includes(P.score)) P.score = 'fun';
@@ -183,7 +183,7 @@
     if (!ok && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song. It stays until you close the page.'); }
   }
   const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes', 'dlgRemote', 'dlgDrive', 'dlgAsk'];
+  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes', 'dlgRemote', 'dlgDrive', 'dlgAsk', 'dlgMix'];
   const dialogOpen = () => DIALOGS.some((id) => !$(id).hidden);
 
   /* ---------- stage ---------- */
@@ -316,7 +316,6 @@
     renderLyOffset();
     $('dialKey').classList.toggle('off', !!p && !p.canKey);
     $('dialKey').title = p && !p.canKey ? 'Key change works on MIDI and KAR songs' : '';
-    $('guideWrap').hidden = !(p && p.hasGuide);
     if (!p) return;
     p.setVolume(S.volume / 100); p.setGuide(S.guide / 100); p.setTempo(S.tempo / 100); p.setKey(p.canKey ? S.key : 0);
     remember();
@@ -407,14 +406,52 @@
     S.player.onend = onSongEnd;
     applyControls();
     renderAll();
-    if (!$('soundPop').hidden) renderChannels();
+    if (!$('dlgMix').hidden) renderMixer();
     await tryPlay();
     if (S.cur !== song) return;
     if (MIC_OK && P.micWanted && !Mic.on) { try { await micOn(true); } catch (e) {} }
+    if (MIC_OK && Mic2 && P.mic2Wanted && !Mic2.on) { try { await micStart(MICS[1], true); } catch (e) {} }
     Scorer.begin();
     if (P.record && Mic && Mic.on) Mic.recStart();
     song.sung = (song.sung || 0) + 1; save(song);
   }
+
+  /* ---------- a suggested song to sing next, in a corner of the stage ---------- */
+  const Suggest = {
+    song: null, until: 0,
+    pick() {
+      const pool = S.songs;
+      if (pool.length < 3) return null;
+      const skip = new Set([S.cur].concat(S.queue.map((q) => q.song))), recent = Date.now() - 4 * 3600e3;
+      const ok = (s) => s && !skip.has(s) && !(s.lastSung > recent) && !(s.kind === 'link' && !navigator.onLine) && s !== this.song;
+      if (S.cur && S.cur.artist && Math.random() < 0.35) {             // sometimes another song by the same singer
+        const a = S.cur.artist, same = pool.filter((s) => s.artist === a && ok(s));
+        if (same.length) return same[Math.floor(Math.random() * same.length)];
+      }
+      for (let i = 0; i < 40; i++) { const s = pool[Math.floor(Math.random() * pool.length)]; if (ok(s)) return s; }
+      return pool.find(ok) || null;
+    },
+    tick() {
+      const box = $('suggest'), mode = stage.dataset.mode, p = S.player;
+      let want = false;
+      if (P.suggest && S.songs.length >= 3 && !S.digits) {
+        if (!S.cur) want = mode === 'idle';
+        else if (mode === 'score') want = !S.queue.length;
+        else if (!S.queue.length && p && p.duration > 0 && p.time > Math.max(p.duration * 0.6, p.duration - 35)) want = true;     // near the end, when nobody has reserved a song
+      }
+      if (!want) { if (!box.hidden) box.hidden = true; return; }
+      if (!this.song || Date.now() > this.until || !S.songs.includes(this.song)) {
+        const s = this.pick();
+        if (!s) { box.hidden = true; return; }
+        this.song = s; this.until = Date.now() + 12000;
+        $('sgNum').textContent = s.num; $('sgTitle').textContent = s.title; $('sgArtist').textContent = s.artist || '';
+        $('sgHint').textContent = TOUCH && !TV ? 'Tap the number boxes and type it to sing' : 'Type the number to sing it';
+        box.hidden = true; void box.offsetWidth;                       // replay the slide-in
+      }
+      box.hidden = false;
+    },
+  };
+  setInterval(() => Suggest.tick(), 1000);
 
   /* ---------- short sounds: spoken numbers, the clap, the drum roll ---------- */
   const Fx = {
@@ -449,12 +486,14 @@
       try { c.g.gain.cancelScheduledValues(now); c.g.gain.setValueAtTime(c.g.gain.value, now); c.g.gain.linearRampToValueAtTime(0, now + f); c.src.stop(now + f + 0.02); } catch (e) {}
     },
     level() { return Math.max(0.25, S.volume / 100); },
-    async say(d) {                                                // the number just pressed, out loud
+    say(d) {                                                      // the number just pressed, out loud, in the order pressed
       if (!P.sayNum || !/^[0-9]$/.test(d)) return;
-      if (!this.ctx()) { try { await E.unlock(); } catch (e) {} if (!this.ctx()) return; }
-      if (!this.bufs.has('say-' + d)) await this.load('say-' + d);
-      this.play('say-' + d, 0.9 * this.level(), 'say');
-      if (!this.bufs.has('yehey-clap')) this.warm();
+      this.sayQ = (this.sayQ || Promise.resolve()).then(async () => {
+        if (!this.ctx()) { try { await E.unlock(); } catch (e) {} if (!this.ctx()) return; }
+        if (!this.bufs.has('say-' + d)) await this.load('say-' + d);
+        this.play('say-' + d, 0.9 * this.level(), 'say');
+        if (!this.bufs.has('yehey-clap')) this.warm();
+      }).catch(() => {});
     },
     async clap() {
       if (!P.cheer) return null;
@@ -934,37 +973,103 @@
   $('tapstart').addEventListener('click', tryPlay);
   $('lkDone').addEventListener('click', playNext);
   $('tcAddLyrics').addEventListener('click', () => { if (S.cur) openMaker(S.cur); });
-  $('volume').value = S.volume; $('guide').value = S.guide; $('autoNext').checked = S.autoNext;
+  $('volume').value = S.volume; $('autoNext').checked = S.autoNext;
   $('volume').addEventListener('input', (e) => { S.volume = +e.target.value; LS.set('volume', S.volume); if (S.player) S.player.setVolume(S.volume / 100); });
-  $('guide').addEventListener('input', (e) => { S.guide = +e.target.value; LS.set('guide', S.guide); if (S.player) S.player.setGuide(S.guide / 100); renderSound(); });
 
-  /* ---------- sound panel: bass, treble, melody guide ---------- */
+  /* ---------- the mixer ---------- */
   const db = (v) => (v > 0 ? '+' : '') + v + ' dB';
+  /* a vertical fader: drag it, click along it, or use the arrow keys (on a TV remote, up and down) */
+  function vfader(o) {
+    const w = el('div', 'vf' + (o.small ? ' small' : ''));
+    if (o.top != null) w.appendChild(el('span', 'vtop', String(o.top)));
+    const track = el('div', 'vtrack'), fill = el('i'), knob = el('b');
+    track.append(fill, knob); track.tabIndex = 0;
+    track.setAttribute('role', 'slider'); track.setAttribute('aria-orientation', 'vertical'); track.setAttribute('aria-label', o.label);
+    track.setAttribute('aria-valuemin', o.min); track.setAttribute('aria-valuemax', o.max);
+    if (o.title) track.title = o.title;
+    const out = el('span', 'vout'), name = el('span', 'vname', o.name || o.label);
+    let v = o.value;
+    const draw = () => {
+      const k = (v - o.min) / (o.max - o.min);
+      fill.style.height = 'calc(' + (k * 100) + '% - ' + (k * 12) + 'px)'; knob.style.bottom = 'calc(' + (k * 100) + '% - ' + (k * 14) + 'px)';
+      out.textContent = o.fmt(v); track.setAttribute('aria-valuenow', v); track.setAttribute('aria-valuetext', o.fmt(v));
+    };
+    const set = (nv) => { nv = Math.max(o.min, Math.min(o.max, Math.round(nv / o.step) * o.step)); if (nv === v) return; v = nv; draw(); o.onInput(v); };
+    let held = false;
+    const at = (e) => { const r = track.getBoundingClientRect(); set(o.min + (1 - (e.clientY - r.top - 7) / (r.height - 14)) * (o.max - o.min)); };
+    track.addEventListener('pointerdown', (e) => { held = true; try { track.setPointerCapture(e.pointerId); } catch (x) {} at(e); e.preventDefault(); track.focus(); });
+    track.addEventListener('pointermove', (e) => { if (held) at(e); });
+    const let_go = () => { held = false; };
+    track.addEventListener('pointerup', let_go); track.addEventListener('pointercancel', let_go);
+    track.addEventListener('dblclick', () => set(o.def));
+    track.addEventListener('keydown', (e) => {
+      const big = o.step * Math.max(1, Math.round((o.max - o.min) / o.step / 10));
+      const d = { ArrowUp: o.step, ArrowDown: -o.step, PageUp: big, PageDown: -big }[e.key] ?? (!TV ? { ArrowRight: o.step, ArrowLeft: -o.step }[e.key] : undefined);
+      if (d != null) { set(v + d); e.preventDefault(); e.stopPropagation(); return; }
+      if (e.key === 'Home') { set(o.min); e.preventDefault(); } else if (e.key === 'End') { set(o.max); e.preventDefault(); }
+    });
+    w.append(track, out, name);
+    w.setValue = (nv) => { v = nv; draw(); };
+    draw();
+    return w;
+  }
+  const pct = (v) => Math.round(v) + '%';
+  function renderSongFaders() {
+    const box = $('songFaders'), p = S.player, midi = !!(p && p.kind === 'midi');
+    box.textContent = '';
+    const mk = (label, get, put, title, off) => { const f = vfader({ label, value: get(), min: 0, max: 100, step: 1, def: 100, fmt: pct, onInput: put, title }); f.classList.toggle('off', !!off); box.appendChild(f); };
+    mk('Bass', () => P.mixBass, (v) => { setPref('mixBass', v); applyControls(); }, 'Bass guitar', p && !midi);
+    mk('Drums', () => P.mixDrums, (v) => { setPref('mixDrums', v); applyControls(); }, 'Drums', p && !midi);
+    mk('Melody', () => S.guide, (v) => { S.guide = v; LS.set('guide', v); if (S.player) S.player.setGuide(v / 100); }, p && !(p.hasGuide) ? 'This song has no melody guide part' : 'The melody line that guides the singer', p && !(p.hasGuide));
+    mk('Others', () => P.mixOthers, (v) => { setPref('mixOthers', v); applyControls(); }, 'Every other instrument', p && !midi);
+  }
   function renderSound() {
     $('bass').value = S.bass; $('treble').value = S.treble;
-    $('bassOut').textContent = db(S.bass); $('trebleOut').textContent = db(S.treble); $('guideOut').textContent = S.guide + '%';
+    $('bassOut').textContent = db(S.bass); $('trebleOut').textContent = db(S.treble);
     const info = E.soundInfo();
-    $('soundInfo').textContent = info.kind === 'sampled' ? 'MIDI songs play with the GeneralUser GS instruments by S. Christian Collins, through SpessaSynth.'
+    $('soundInfo').textContent = info.switching ? 'Switching the instruments…'
+      : info.kind === 'sampled' ? (info.bank === 'rich' ? 'Playing with MuseScore General (MS Basic), by S. Christian Collins and others, MIT licence.' : 'Playing with GeneralUser GS, by S. Christian Collins.') + ' Instruments play through SpessaSynth.'
       : info.kind === 'basic' ? 'The full instrument set did not load, so MIDI songs use the basic built-in sounds. Reload the page to try again.'
       : info.loading ? 'Loading the instruments…' : '';
+    renderBanks();
+  }
+  const BANK_INFO = [['standard', 'Standard', 'GeneralUser GS · 8 MB · loads quickly, good on TVs and phones'], ['rich', 'Rich', 'MuseScore General · 51 MB · fuller pianos, strings and brass; downloads once, then kept']];
+  let bankPct = '';
+  function renderBanks() {
+    const box = $('bankList'), info = E.soundInfo(), using = info.bank || P.bank;
+    box.textContent = '';
+    for (const [id, name, about] of BANK_INFO) {
+      const b = el('button', 'bank'); b.type = 'button';
+      const txt = el('div'); txt.append(el('b', '', name), el('span', '', about));
+      b.appendChild(txt);
+      const busy = info.switching === id;
+      if (busy) b.appendChild(el('em', '', 'Loading ' + bankPct));
+      else if (using === id && info.kind === 'sampled') b.appendChild(el('em', '', 'In use'));
+      b.setAttribute('aria-pressed', String(P.bank === id));
+      b.addEventListener('click', () => chooseBank(id));
+      box.appendChild(b);
+    }
+  }
+  async function chooseBank(id) {
+    if (E.soundInfo().switching) return;
+    setPref('bank', id); bankPct = '';
+    const p = S.player, was = p && p.kind === 'midi' && p.state === 'playing' ? p.time : null;
+    renderSound();
+    try {
+      const ok = await E.setBank(id, (n) => { bankPct = n + '%'; renderBanks(); });
+      if (ok && was != null && S.player === p && p.state === 'playing') p.seek(p.time);   // carry on with the new instruments straight away
+      toast(id === 'rich' ? 'Now playing with the Rich instruments.' : 'Now playing with the Standard instruments.');
+    } catch (e) {
+      setPref('bank', 'standard'); E.setBank('standard').catch(() => {});
+      toast('The Rich instruments could not be downloaded. Check the internet connection and try again.');
+    }
+    renderSound();
   }
   function setTone(bass, treble) { S.bass = bass; S.treble = treble; LS.set('bass', bass); LS.set('treble', treble); E.setTone(bass, treble); renderSound(); }
   $('bass').addEventListener('input', (e) => setTone(+e.target.value, S.treble));
   $('treble').addEventListener('input', (e) => setTone(S.bass, +e.target.value));
   $('toneReset').addEventListener('click', () => setTone(0, 0));
-  function closeSound() { $('soundPop').hidden = true; $('btnSound').setAttribute('aria-expanded', 'false'); }
-  $('btnSound').addEventListener('click', (e) => {
-    const pop = $('soundPop');
-    if (!pop.hidden) { closeSound(); return; }
-    renderSound(); renderMixer(); renderMic();
-    rememberFocus();
-    pop.hidden = false;
-    if (TV) navFocus($('bass')); e.currentTarget.setAttribute('aria-expanded', 'true');
-    const r = e.currentTarget.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
-    pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
-    pop.style.top = Math.max(8, r.top - h - 8) + 'px';
-  });
-  document.addEventListener('mousedown', (e) => { if (!$('soundPop').hidden && !e.target.closest('#soundPop') && !e.target.closest('#btnSound')) closeSound(); });
+  $('btnSound').addEventListener('click', () => { renderSound(); renderMixer(); renderMic(); openDialog('dlgMix'); if (TV) navFocus(document.querySelector('#songFaders .vtrack')); });
   $('autoNext').addEventListener('change', (e) => { S.autoNext = e.target.checked; LS.set('autoNext', S.autoNext); });
   $('qClear').addEventListener('click', () => { S.queue = []; renderAll(); });
   $('seek').addEventListener('click', (e) => {
@@ -998,7 +1103,6 @@
   function navScope() {
     if (!$('menu').hidden) return $('menu');
     for (const id of DIALOGS) if (!$(id).hidden) return $(id);
-    if (!$('soundPop').hidden) return $('soundPop');
     return document.body;
   }
   function navItems(scope) {
@@ -1044,10 +1148,9 @@
   }
   /* the Android app calls these: Back closes whatever is open, and leaving the app stops the music */
   window.encoreBack = () => {
-    if (S.full && !dialogOpen() && $('menu').hidden && $('soundPop').hidden && !S.digits) { setFull(false); return true; }
+    if (S.full && !dialogOpen() && $('menu').hidden && !S.digits) { setFull(false); return true; }
     if (!$('menu').hidden) { closeMenu(); restoreFocus(); return true; }
     for (const id of DIALOGS) if (!$(id).hidden) { closeDialog(id); restoreFocus(); return true; }
-    if (!$('soundPop').hidden) { closeSound(); restoreFocus(); return true; }
     if (S.digits) { S.digits = ''; renderDigits(); return true; }
     return false;
   };
@@ -1072,7 +1175,7 @@
       if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); makerTap(); } else if (e.key === 'Backspace') { e.preventDefault(); makerUndo(); }
       return;
     }
-    if (e.key === 'Escape') { const any = dialogOpen() || !$('menu').hidden; closeMenu(); closeSound(); for (const id of DIALOGS) if (!$(id).hidden) closeDialog(id); if (!any && S.full) setFull(false); return; }
+    if (e.key === 'Escape') { const any = dialogOpen() || !$('menu').hidden; closeMenu(); for (const id of DIALOGS) if (!$(id).hidden) closeDialog(id); if (!any && S.full) setFull(false); return; }
     if (typing(e.target) || dialogOpen()) return;
     if (/^[0-9]$/.test(e.key)) { typeDigit(e.key); e.preventDefault(); return; }
     if (e.key === 'Backspace' && S.digits) { eraseDigit(); e.preventDefault(); return; }
@@ -1952,42 +2055,114 @@
   }
   $('btnTakes').addEventListener('click', () => { renderTakes(); openDialog('dlgTakes'); });
 
+  /* ---------- microphones: two inputs, each with its own device, side, level, echo and mute ---------- */
+  const Mic2 = window.Mic2;
+  const MICS = [
+    { n: 1, m: Mic, want: 'micWanted', dev: 'micDevice', lvl: 'micLevel', echo: 'micEcho', side: 'micSide', mute: 'micMute' },
+    { n: 2, m: Mic2, want: 'mic2Wanted', dev: 'mic2Device', lvl: 'mic2Level', echo: 'mic2Echo', side: 'mic2Side', mute: 'mic2Mute' },
+  ];
   let meterTimer = null;
-  async function micOn(quiet) {
-    Mic.monitor = P.micMonitor; Mic.echo = P.micEcho; Mic.level = P.micLevel / 100; Mic.deviceId = P.micDevice;
-    try { await Mic.start(); }
-    catch (e) { if (!quiet) $('micMsg').textContent = e.message; renderMic(); throw e; }
-    setPref('micWanted', true);
-    renderMic();
+  function micSetup(x) { const m = x.m; m.monitor = P.micMonitor; m.echo = P[x.echo]; m.level = P[x.lvl] / 100; m.deviceId = P[x.dev] || ''; m.side = P[x.side] || 'both'; m.muted = !!P[x.mute]; }
+  async function micStart(x, quiet) {
+    micSetup(x);
+    try { await x.m.start(); }
+    catch (e) { if (!quiet) $('micMsg').textContent = 'Mic ' + x.n + ': ' + e.message; renderMic(); throw e; }
+    setPref(x.want, true); renderMic();
   }
-  function micOff() { finishTake(S.cur || { title: '', num: '' }); Mic.stop(); setPref('micWanted', false); renderMic(); }
+  async function micRestart(x) { if (!x.m.on) return; micSetup(x); try { await x.m.restart(); } catch (e) { $('micMsg').textContent = 'Mic ' + x.n + ': ' + e.message; } renderMic(); }
+  function micStop(x) { if (x.n === 1) finishTake(S.cur || { title: '', num: '' }); x.m.stop(); setPref(x.want, false); renderMic(); }
+  const micOn = (quiet) => micStart(MICS[0], quiet);
+  const micOff = () => micStop(MICS[0]);
+  let micList = [];
   async function renderMic() {
     if (!MIC_OK || !WEB) { $('micBox').hidden = true; $('btnMic').hidden = true; if ($('setRecordRow')) $('setRecordRow').hidden = true; return; }
-    const on = Mic.on;
-    $('btnMic').hidden = false; $('btnMic').setAttribute('aria-pressed', String(on));
-    $('micToggle').textContent = on ? 'Turn the microphone off' : 'Turn the microphone on';
-    $('micMore').hidden = !on;
-    if (on) $('micMsg').textContent = 'The microphone is on. Sing or talk: the bar should move.';
-    $('micLevel').value = P.micLevel; $('micLevelOut').textContent = P.micLevel + '%';
-    seg('micEcho', [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], () => P.micEcho, (v) => { setPref('micEcho', v); Mic.echo = v; Mic.apply(); });
-    seg('micMon', [[false, 'Off'], [true, 'On']], () => P.micMonitor, async (v) => { setPref('micMonitor', v); Mic.monitor = v; try { await Mic.restart(); } catch (e) { $('micMsg').textContent = e.message; } renderMic(); });
+    $('btnMic').hidden = false; $('btnMic').setAttribute('aria-pressed', String(Mic.on));
+    $('micMonBtn').setAttribute('aria-pressed', String(!!P.micMonitor));
+    if (Mic.on || (Mic2 && Mic2.on)) micList = await Mic.devices();
+    for (const x of MICS) drawMicCard(x);
     clearInterval(meterTimer); meterTimer = null;
-    const bar = $('micMeter').firstElementChild;
-    bar.style.width = '0%';
-    if (on) meterTimer = setInterval(() => { if ($('soundPop').hidden) return; bar.style.width = Math.min(100, Math.round(Math.sqrt(Mic.volume()) * 140)) + '%'; }, 80);
-    if (on) {
-      const pick = $('micPick'), list = await Mic.devices();
-      pick.textContent = '';
-      const current = Mic.stream && Mic.stream.getAudioTracks()[0] ? Mic.stream.getAudioTracks()[0].getSettings().deviceId : '';
-      list.forEach((d, i) => { const o = el('option', '', d.label || 'Microphone ' + (i + 1)); o.value = d.deviceId; o.selected = d.deviceId === current; pick.appendChild(o); });
-    }
+    if (Mic.on || (Mic2 && Mic2.on)) meterTimer = setInterval(() => {
+      if ($('dlgMix').hidden) return;
+      for (const x of MICS) { const bar = document.querySelector('#mic' + x.n + ' .meter b'); if (bar) bar.style.width = x.m && x.m.on ? Math.min(100, Math.round(Math.sqrt(x.m.volume()) * 140)) + '%' : '0%'; }
+    }, 80);
+  }
+  function drawMicCard(x) {
+    const box = $('mic' + x.n), m = x.m;
+    box.textContent = '';
+    if (!m) { box.hidden = true; return; }
+    const on = m.on;
+    box.classList.toggle('offcard', !on);
+    const head = el('div', 'mhead');
+    head.appendChild(el('b', '', 'Mic ' + x.n));
+    const onB = el('button', 'btn' + (on ? ' on' : ''), on ? 'On' : 'Off'); onB.type = 'button'; onB.setAttribute('aria-pressed', String(on));
+    onB.title = on ? 'Turn mic ' + x.n + ' off' : 'Turn mic ' + x.n + ' on';
+    onB.addEventListener('click', () => { if (m.on) micStop(x); else micStart(x, false).catch(() => {}); });
+    const muteB = el('button', 'btn mute', 'Mute'); muteB.type = 'button'; muteB.setAttribute('aria-pressed', String(!!P[x.mute]));
+    muteB.addEventListener('click', () => { setPref(x.mute, !P[x.mute]); m.muted = !!P[x.mute]; m.apply(); drawMicCard(x); });
+    head.append(onB, muteB);
+    if (x.n === 1) head.appendChild(el('span', 'dev', 'Scores and replays'));
+    box.appendChild(head);
+    const current = on && m.stream && m.stream.getAudioTracks()[0] ? m.stream.getAudioTracks()[0].getSettings().deviceId : '';
+    const curDev = micList.find((d) => d.deviceId === current);
+    box.appendChild(el('div', 'dev', on ? (curDev && curDev.label) || 'Default microphone' : 'Off'));
+    const meter = el('div', 'meter'); meter.appendChild(el('b')); box.appendChild(meter);
+    const pills = (opts, get, put) => { const row = el('div', 'pills'); for (const [val, text] of opts) { const b = el('button', '', text); b.type = 'button'; b.title = text; b.setAttribute('aria-pressed', String(get() === val)); b.addEventListener('click', () => put(val)); row.appendChild(b); } return row; };
+    const devs = [['', 'Default']].concat(micList.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => [d.deviceId, d.label || 'Microphone ' + (i + 1)]));
+    box.appendChild(pills(devs, () => P[x.dev] || '', (v) => { setPref(x.dev, v); micRestart(x); drawMicCard(x); }));
+    box.appendChild(pills([['both', 'Both channels'], ['left', 'Left only'], ['right', 'Right only']], () => P[x.side] || 'both', (v) => { setPref(x.side, v); micRestart(x); drawMicCard(x); }));
+    const lab = el('label', 'slide'); lab.append('Level ');
+    const r = el('input'); r.type = 'range'; r.min = 0; r.max = 200; r.value = P[x.lvl]; r.setAttribute('aria-label', 'Mic ' + x.n + ' level');
+    const o = el('output', '', P[x.lvl] + '%');
+    r.addEventListener('input', () => { setPref(x.lvl, +r.value); o.textContent = r.value + '%'; m.level = r.value / 100; m.apply(); });
+    lab.append(r, o); box.appendChild(lab);
+    const echoRow = el('div', 'setrow'); echoRow.appendChild(el('span', 'cap', 'Echo'));
+    const segBox = el('div', 'seg'); segBox.id = 'micEcho' + x.n; echoRow.appendChild(segBox); box.appendChild(echoRow);
+    seg(segBox.id, [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], () => P[x.echo], (v) => { setPref(x.echo, v); m.echo = v; m.apply(); });
   }
   if (MIC_OK) {
-    $('micToggle').addEventListener('click', () => { if (Mic.on) micOff(); else micOn(false).catch(() => {}); });
     $('btnMic').addEventListener('click', () => { if (Mic.on) micOff(); else micOn(false).catch((e) => toast(e.message)); });
-    $('micLevel').addEventListener('input', (e) => { setPref('micLevel', +e.target.value); $('micLevelOut').textContent = e.target.value + '%'; Mic.level = e.target.value / 100; Mic.apply(); });
-    $('micPick').addEventListener('change', async (e) => { setPref('micDevice', e.target.value); Mic.deviceId = e.target.value; try { await Mic.restart(); } catch (x) { $('micMsg').textContent = x.message; } renderMic(); });
+    $('micMonBtn').addEventListener('click', async () => {
+      setPref('micMonitor', !P.micMonitor);
+      if (P.micMonitor) toast('Your voice is on the speakers. Use a hand-held or headset mic: a laptop mic will howl.');
+      for (const x of MICS) await micRestart(x);
+      renderMic();
+    });
   }
+
+  /* ---------- admin password for phone remotes ---------- */
+  const Admin = {
+    has() { return !!LS.get('remotePw', ''); },
+    async hash(pw) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mjn-karaok-admin:' + String(pw)));
+      return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+    },
+    async set(pw) { if (pw) LS.set('remotePw', await this.hash(pw)); else LS.set('remotePw', ''); LS.set('remoteTokens', []); for (const c of Remote.conns) if (c.admin) { c.admin = false; try { c.send({ t: 'admin', ok: false, forget: true }); } catch (e) {} } },
+    async check(c, m) {
+      const say = (o) => { try { c.send(Object.assign({ t: 'admin' }, o)); } catch (e) {} };
+      if (!this.has()) { say({ ok: false, text: 'No admin password is set on the screen yet. Set one under Phone remote on the screen.' }); return; }
+      const tokens = LS.get('remoteTokens', []);
+      if (m.token) { if (typeof m.token === 'string' && tokens.includes(m.token)) { c.admin = true; say({ ok: true }); } else say({ ok: false, forget: true }); return; }
+      const now = Date.now();
+      if ((c.pwWait || 0) > now) { say({ ok: false, text: 'Too many tries. Wait a minute, then try again.' }); return; }
+      if (typeof m.pw === 'string' && m.pw.length <= 200 && (await this.hash(m.pw)) === LS.get('remotePw', '')) {
+        c.admin = true; c.pwFails = 0;
+        const tok = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('');
+        LS.set('remoteTokens', tokens.concat(tok).slice(-20));
+        say({ ok: true, token: tok, text: 'Unlocked. The controls are on this phone now.' });
+      } else {
+        c.pwFails = (c.pwFails || 0) + 1;
+        if (c.pwFails >= 5) { c.pwWait = now + 60000; c.pwFails = 0; }
+        say({ ok: false, text: 'That password is not right.' });
+      }
+    },
+  };
+  function renderAdminPw() { $('remPwState').textContent = Admin.has() ? 'An admin password is set.' : 'No admin password yet: phones can only pick songs.'; $('remPwClear').hidden = !Admin.has(); }
+  $('remPwSave').addEventListener('click', async () => {
+    const pw = $('remPw').value;
+    if (pw.length < 4) { toast('Use at least 4 characters.'); return; }
+    await Admin.set(pw); $('remPw').value = ''; renderAdminPw(); toast('Admin password saved. Phones that were unlocked need it again.');
+  });
+  $('remPwClear').addEventListener('click', async () => { await Admin.set(''); renderAdminPw(); toast('Admin password removed. Phones can only pick songs now.'); });
 
   /* ---------- phone remote: phones connect straight to this screen and send it commands ---------- */
   /* ---------- the relay route: for remotes that cannot open a direct line to this screen ---------- */
@@ -2006,7 +2181,7 @@
     dial(url, my) {
       if (this.token !== my) return;
       const line = new window.EncoreRelay.Line(url, {
-        open: (l) => { l.sub(this.lock.topic + '/up'); },
+        open: (l) => { if (this.token !== my || !this.lock) { l.close(); return; } l.sub(this.lock.topic + '/up'); },
         msg: (topic, bytes, l) => { this.hear(bytes, l, my); },
         close: (l) => { this.lines = this.lines.filter((x) => x !== l); if (this.token === my) setTimeout(() => this.dial(url, my), 15000); },
       });
@@ -2172,6 +2347,10 @@
       if (!m || typeof m !== 'object') return;
       const song = () => S.songs.find((x) => x.id === m.id);
       const reply = (text, ok) => { try { c.send({ t: 'note', text, ok: !!ok }); } catch (e) {} };
+      // guests may find, reserve and add YouTube songs; everything else needs the admin password set on this screen
+      if (m.c === 'admin') { await Admin.check(c, m); return; }
+      if (m.c === 'lock') { c.admin = false; return; }
+      if (!['reserve', 'ytfind', 'yt', 'find'].includes(m.c) && !c.admin) { reply(Admin.has() ? 'That needs the admin password. Tap Admin at the bottom.' : 'The controls are turned off for phones.', false); return; }
       switch (m.c) {
         case 'reserve': { const x = song(); if (x) { reserve(x); reply('Reserved ' + x.num + ' · ' + x.title, true); } break; }
         case 'toggle': togglePlay(); break;
@@ -2257,7 +2436,7 @@
   }
   function renderRemote() {
     if (!WEB) return;
-    renderCornerQr();
+    renderCornerQr(); renderAdminPw();
     $('btnRemote').hidden = false;
     const on = P.remote === true, n = Remote.conns.size;
     $('btnRemote').textContent = on && n ? 'Phone remote (' + n + ')' : 'Phone remote';
@@ -2354,29 +2533,32 @@
     const box = $('chList');
     box.textContent = '';
     const p = S.player && S.player.kind === 'midi' ? S.player : null;
-    if (!p || !p.channels.length) { box.appendChild(el('p', '', 'Play a MIDI or KAR song to see and adjust its instruments.')); return; }
+    $('chAll').hidden = !p || !p.channels.length;
+    if (!p || !p.channels.length) { box.appendChild(el('p', 'empty', 'Play a MIDI or KAR song to see and adjust each of its instruments.')); return; }
     for (const c of p.channels) {
-      const row = el('div', 'chrow');
-      const name = el('span', '', c.name); name.title = c.name;
-      const fader = el('input'); fader.type = 'range'; fader.min = 0; fader.max = 100; fader.value = Math.round(p.chLevel[c.ch] * 100);
-      fader.setAttribute('aria-label', c.name + ' level');
-      fader.addEventListener('input', () => p.setChannel(c.ch, { level: fader.value / 100 }));
+      const f = vfader({ top: c.ch + 1, label: 'Channel ' + (c.ch + 1) + ', ' + c.name, name: c.name, value: Math.round(p.chLevel[c.ch] * 100), min: 0, max: 150, step: 5, def: 100, fmt: pct, onInput: (v) => p.setChannel(c.ch, { level: v / 100 }), small: true });
+      const ms = el('div', 'ms');
       const tog = (cls, text, title, key, arr) => {
         const b = el('button', 'tog' + cls, text);
         b.type = 'button'; b.title = title; b.setAttribute('aria-label', title + ' ' + c.name); b.setAttribute('aria-pressed', String(arr[c.ch]));
-        b.addEventListener('click', () => { p.setChannel(c.ch, { [key]: !arr[c.ch] }); b.setAttribute('aria-pressed', String(arr[c.ch])); });
+        b.addEventListener('click', () => { p.setChannel(c.ch, { [key]: !arr[c.ch] }); renderChannels(); });
         return b;
       };
-      row.append(name, fader, tog('', 'M', 'Mute', 'mute', p.chMute), tog(' solo', 'S', 'Solo: hear only', 'solo', p.chSolo));
-      box.appendChild(row);
+      ms.append(tog('', 'M', 'Mute', 'mute', p.chMute), tog(' solo', 'S', 'Solo: hear only this', 'solo', p.chSolo));
+      f.insertBefore(ms, f.querySelector('.vname'));
+      box.appendChild(f);
     }
   }
+  $('chAll').addEventListener('click', () => {
+    const p = S.player && S.player.kind === 'midi' ? S.player : null;
+    if (p) for (const c of p.channels) p.setChannel(c.ch, { level: 1, mute: false, solo: false });
+    renderChannels();
+  });
   function renderMixer() {
-    for (const [id, key] of [['mixBass', 'mixBass'], ['mixDrums', 'mixDrums'], ['mixOthers', 'mixOthers']]) { $(id).value = P[key]; $(id + 'Out').textContent = P[key] + '%'; }
+    renderSongFaders();
     seg('echoSeg', [['off', 'Off'], ['light', 'Light'], ['normal', 'Normal'], ['strong', 'Strong']], () => P.echo, (v) => { setPref('echo', v); applyControls(); });
     renderChannels();
   }
-  for (const id of ['mixBass', 'mixDrums', 'mixOthers']) $(id).addEventListener('input', (e) => { setPref(id, +e.target.value); $(id + 'Out').textContent = e.target.value + '%'; applyControls(); });
 
   /* ---------- settings: lyric looks, singing, screen ---------- */
   const FONTS = [['rounded', 'Rounded', '"Baloo 2"', ''], ['plain', 'Plain', '"Figtree"', ''], ['easy', 'Easy to read', '"Atkinson Hyperlegible"', 'Atkinson+Hyperlegible:wght@700'],
@@ -2419,6 +2601,7 @@
     seg('setCheer', [[true, 'On'], [false, 'Off']], ...pick('cheer'));
     seg('setSay', [[true, 'On'], [false, 'Off']], ...pick('sayNum'));
     seg('setAutoFull', [[true, 'On'], [false, 'Off']], ...pick('autoFull'));
+    seg('setSuggest', [[true, 'On'], [false, 'Off']], () => P.suggest !== false, (v) => { setPref('suggest', v); Suggest.tick(); });
     seg('setQrCorner', [[true, 'On'], [false, 'Off']], () => P.qrCorner !== false, (v) => { setPref('qrCorner', v); renderCornerQr(); });
     seg('setCount', [['dots', 'Dots'], ['numbers', '3 2 1'], ['off', 'Off']], ...pick('count'));
     seg('setSkin', SKINS, ...pick('skin'));
@@ -2582,6 +2765,7 @@
     $('buildNo').textContent = 'Version ' + BUILD;
     if (WEB && Drive.on() && ((Drive.cfg.count || 0) < 3000 || Date.now() - (Drive.cfg.checked || 0) > 6 * 3600e3)) setTimeout(() => { Drive.sync(true).then(() => renderDrive(), () => {}); }, 2500);   // pick up songs added to the folder since last time
     if (TV) setTimeout(() => navFocus(navStart(document.body, navItems(document.body))), 300);
+    E._sound.bank = P.bank === 'rich' ? 'rich' : 'standard';
     try { E.loadVoice().then(renderSound, renderSound); renderSound(); } catch (e) {}
   })();
 

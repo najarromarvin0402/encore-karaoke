@@ -44,10 +44,14 @@
     return new Error((e && e.message) || 'The microphone could not start.');
   }
 
-  const Mic = {
+  /* One microphone input. Mic is the first one (it also scores and records); Mic2 is a second one.
+     Both go to the same speakers and the same recording. */
+  const shared = { recDest: null };
+  function makeMic() { return {
     on: false, stream: null, nodes: null, buf: null,
-    monitor: false, echo: 'light', level: 1, deviceId: '',
-    recDest: null, rec: null, chunks: [], recStarted: 0,
+    monitor: false, echo: 'light', level: 1, deviceId: '', side: 'both', muted: false,
+    rec: null, chunks: [], recStarted: 0,
+    get recDest() { return shared.recDest; },
     detectPitch,
     supported() { return !!(global.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); },
     async start() {
@@ -57,6 +61,7 @@
       const snd = E._sound, ctx = snd.ctx;
       // echo cancelling keeps the speakers' music out of the mic; it has to be off when you want to hear yourself
       const audio = { echoCancellation: !this.monitor, noiseSuppression: false, autoGainControl: false };
+      if (this.side !== 'both') audio.channelCount = { ideal: 2 };    // to take only the left or right input of a two-channel mixer or interface
       if (this.deviceId) audio.deviceId = { exact: this.deviceId };
       let stream;
       try { stream = await navigator.mediaDevices.getUserMedia({ audio }); }
@@ -66,15 +71,19 @@
         try { stream = await navigator.mediaDevices.getUserMedia({ audio }); } catch (e2) { throw friendly(e2); }
       }
       const src = ctx.createMediaStreamSource(stream);
-      const gain = ctx.createGain(), analyser = ctx.createAnalyser();
+      const pre = ctx.createGain(), gain = ctx.createGain(), analyser = ctx.createAnalyser();
+      let split = null;
+      if (this.side === 'left' || this.side === 'right') { split = ctx.createChannelSplitter(2); src.connect(split); split.connect(pre, this.side === 'left' ? 0 : 1); }
+      else src.connect(pre);
+      pre.connect(analyser);                                            // the level bar and the pitch reading still work when muted
       const delay = ctx.createDelay(1), fb = ctx.createGain(), wet = ctx.createGain(), bus = ctx.createGain(), mon = ctx.createGain(), recMic = ctx.createGain();
       analyser.fftSize = 2048; delay.delayTime.value = 0.19;
-      src.connect(gain); gain.connect(analyser); gain.connect(bus);
+      pre.connect(gain); gain.connect(bus);
       gain.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(bus);
       bus.connect(mon); mon.connect(snd.limiter);                         // to the speakers, when asked
-      if (!this.recDest) { this.recDest = ctx.createMediaStreamDestination(); snd.limiter.connect(this.recDest); }
-      bus.connect(recMic); recMic.connect(this.recDest);                  // to the recording, when it is not already in the speakers' mix
-      this.stream = stream; this.nodes = { src, gain, analyser, delay, fb, wet, bus, mon, recMic };
+      if (!shared.recDest) { shared.recDest = ctx.createMediaStreamDestination(); snd.limiter.connect(shared.recDest); }
+      bus.connect(recMic); recMic.connect(shared.recDest);                  // to the recording, when it is not already in the speakers' mix
+      this.stream = stream; this.nodes = { src, split, pre, gain, analyser, delay, fb, wet, bus, mon, recMic };
       this.buf = new Float32Array(analyser.fftSize);
       this.on = true;
       this.apply();
@@ -83,13 +92,13 @@
       const n = this.nodes;
       if (!n) return;
       const e = ECHO[this.echo] || ECHO.light;
-      n.gain.gain.value = this.level; n.fb.gain.value = e[0]; n.wet.gain.value = e[1];
+      n.gain.gain.value = this.muted ? 0 : this.level; n.fb.gain.value = e[0]; n.wet.gain.value = e[1];
       n.mon.gain.value = this.monitor ? 1 : 0; n.recMic.gain.value = this.monitor ? 0 : 1;
     },
     stop() {
       if (!this.on) return;
       try { this.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
-      for (const k in this.nodes) { try { this.nodes[k].disconnect(); } catch (e) {} }
+      for (const k in this.nodes) { try { if (this.nodes[k]) this.nodes[k].disconnect(); } catch (e) {} }
       this.stream = null; this.nodes = null; this.on = false;
     },
     async restart() { if (this.on) { this.stop(); await this.start(); } },
@@ -111,7 +120,7 @@
     recStart() {
       if (!this.on || !global.MediaRecorder || this.rec || !this.recDest) return false;
       const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => global.MediaRecorder.isTypeSupported(m)) || '';
-      try { this.rec = new global.MediaRecorder(this.recDest.stream, mime ? { mimeType: mime } : undefined); } catch (e) { this.rec = null; return false; }
+      try { this.rec = new global.MediaRecorder(shared.recDest.stream, mime ? { mimeType: mime } : undefined); } catch (e) { this.rec = null; return false; }
       this.chunks = [];
       this.rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) this.chunks.push(ev.data); };
       this.rec.start(1000);
@@ -128,6 +137,7 @@
         try { r.stop(); } catch (e) { res(null); }
       });
     },
-  };
-  global.Mic = Mic;
+  }; }
+  global.Mic = makeMic();
+  global.Mic2 = makeMic();
 })(typeof window !== 'undefined' ? window : globalThis);

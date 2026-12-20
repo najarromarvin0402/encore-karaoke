@@ -326,19 +326,40 @@
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
+  /* The instrument banks: Standard is small and loads fast everywhere; Rich is bigger and fuller, downloaded the first
+     time it is chosen and kept on the device after that. */
+  const BANKS = { standard: { file: 'GeneralUserGS.sf3', mb: 8, level: 2.0 }, rich: { file: 'MSBasic.sf3', mb: 51, level: 2.15 } };   // level: so both banks play at about the same loudness
+  async function fetchBank(name, onPct) {
+    const plain = !!(global.ENCORE && global.ENCORE.standalone);    // the hosted page can only serve the small bank, as base64 text
+    if (!plain) { const r = await fetch('GeneralUserGS.sf3.txt'); if (!r.ok) throw new Error('instrument bank answered ' + r.status); return fromBase64(await r.text()).buffer; }
+    const res = await fetch((BANKS[name] || BANKS.standard).file);
+    if (!res.ok) throw new Error('instrument bank answered ' + res.status);
+    const total = +res.headers.get('Content-Length') || 0;
+    if (!onPct || !total || !res.body) return res.arrayBuffer();
+    const reader = res.body.getReader(), out = new Uint8Array(total);
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (got + value.length > out.length) return new Blob([out.subarray(0, got), value]).arrayBuffer();
+      out.set(value, got); got += value.length; onPct(Math.min(99, Math.floor(got * 100 / total)));
+    }
+    return out.buffer.slice(0, got);
+  }
   async function sampledVoice() {
     const { ctx, midiGain } = Sound;
     if (!global.SpessaSynth || !ctx.audioWorklet) throw new Error('not supported here');
-    const plain = !!(global.ENCORE && global.ENCORE.standalone);    // the hosted page can only serve the bank as base64 text
-    const [, res] = await Promise.all([ctx.audioWorklet.addModule('spessasynth_processor.min.js'), fetch(plain ? 'GeneralUserGS.sf3' : 'GeneralUserGS.sf3.txt')]);
-    if (!res.ok) throw new Error('instrument bank answered ' + res.status);
-    const bank = plain ? await res.arrayBuffer() : fromBase64(await res.text()).buffer;
+    let name = Sound.bank in BANKS ? Sound.bank : 'standard', bank;
+    const [, got] = await Promise.all([ctx.audioWorklet.addModule('spessasynth_processor.min.js'),
+      fetchBank(name).catch((e) => { if (name === 'standard') throw e; name = 'standard'; return fetchBank(name); })]);
+    bank = got;
     const s = new global.SpessaSynth.WorkletSynthesizer(ctx);
     await s.soundBankManager.addSoundBank(bank, 'main');
     await s.isReady;
     s.connect(midiGain);
     return {
-      kind: 'sampled', level: 2.0,
+      kind: 'sampled', level: BANKS[name].level, bank: name,
+      swap: async (buf) => { s.stopAll(true); await s.soundBankManager.addSoundBank(buf, 'main'); },
       send: (m, t) => { if (t) s.sendMessage(m, 0, { time: t }); else s.sendMessage(m); },
       allOff: () => s.stopAll(true),
       reset: () => { s.stopAll(true); s.reset(); },
@@ -383,7 +404,16 @@
     if (Sound.mediaNode) return;
     try { Sound.mediaNode = Sound.ctx.createMediaElementSource(el); Sound.mediaNode.connect(Sound.input); } catch (e) {}
   }
-  const soundInfo = () => ({ kind: Sound.voice ? Sound.voice.kind : '', loading: !!Sound.loading && !Sound.voice, error: Sound.error });
+  const soundInfo = () => ({ kind: Sound.voice ? Sound.voice.kind : '', bank: Sound.voice && Sound.voice.bank, loading: !!Sound.loading && !Sound.voice, error: Sound.error, switching: Sound.switching || '' });
+  async function setBank(name, onPct) {                           // switch the instruments; a song that is playing carries on with the new ones
+    if (!(name in BANKS)) return false;
+    Sound.bank = name;
+    const v = Sound.voice;
+    if (!v || v.kind !== 'sampled' || v.bank === name) return true;
+    Sound.switching = name;
+    try { const buf = await fetchBank(name, onPct); if (Sound.bank !== name) return false; await v.swap(buf); v.bank = name; v.level = BANKS[name].level; return true; }
+    finally { Sound.switching = ''; }
+  }
 
   function findGuideChannel(midi) {
     const byName = midi.trackNames.findIndex((n) => /melod|vocal|lead|guide/i.test(n || ''));
@@ -741,5 +771,5 @@
     ];
   }
 
-  global.Engine = { parseMidi, extractMidiLyrics, parseLrc, buildLrc, lrcStamp, MidiPlayer, MediaPlayer, practiceSongs, writeKar, unlock, loadVoice, setTone, soundInfo, _sound: Sound };
+  global.Engine = { setBank, BANKS, parseMidi, extractMidiLyrics, parseLrc, buildLrc, lrcStamp, MidiPlayer, MediaPlayer, practiceSongs, writeKar, unlock, loadVoice, setTone, soundInfo, _sound: Sound };
 })(typeof window !== 'undefined' ? window : globalThis);

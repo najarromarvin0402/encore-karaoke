@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 22;
+  const BUILD = 24;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -15,10 +15,10 @@
     clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, 3200);
   }
   function show(connected) { $('join').hidden = connected; $('top').hidden = !connected; $('pane').hidden = !connected; }
-  const send = (m) => {
+  const send = function (m) {
     if (R.mode === 'relay') { if (Relay.ready && Relay.line && Relay.line.ready) { Relay.say(m); return true; } }
     else if (R.conn && R.conn.open) { try { R.conn.send(m); return true; } catch (e) {} }
-    note('Not connected to the screen right now.', true); return false;
+    if (!arguments[1]) note('Not connected to the screen right now.', true); return false;
   };
 
   /* The relay route. A direct line to the screen is tried first; when it cannot form, the same messages go through a
@@ -39,6 +39,7 @@
       let knocks = 0, timer = null;
       const line = this.line = new window.EncoreRelay.Line(urls[n % urls.length], {
         open: (l) => {
+          if (this.token !== my || !this.lock) { l.close(); return; }
           l.sub(this.lock.topic + '/dn/' + this.id);
           const knock = () => {                                              // say hello until the screen answers; no answer means try the next service
             if (this.token !== my || this.line !== l || this.ready) return;
@@ -48,6 +49,7 @@
           timer = setTimeout(knock, 350);
         },
         msg: async (topic, bytes) => {
+          if (this.token !== my || !this.lock) return;
           const m = await this.lock.open(bytes);
           if (!m || this.token !== my) return;
           this.heard = Date.now();
@@ -194,7 +196,7 @@
 
   function onData(m) {
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'hello') { R.screenBuild = m.build || 0; if (R.screenBuild < BUILD) note('The karaoke screen is running an older version. Close and reopen the app on the screen.', true); else if (R.screenBuild > BUILD) note('This remote page is out of date. Reload it.', true); return; }
+    if (m.t === 'hello') { const tok = store.get('admin'); if (tok) setTimeout(() => send({ c: 'admin', token: tok }, true), 50); R.screenBuild = m.build || 0; if (R.screenBuild < BUILD) note('The karaoke screen is running an older version. Close and reopen the app on the screen.', true); else if (R.screenBuild > BUILD) note('This remote page is out of date. Reload it.', true); return; }
     if (m.t === 'songs' && Array.isArray(m.songs)) {                    // a long songbook arrives in pieces
       const part = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] }));
       if (m.first !== false) R.incoming = [];
@@ -206,8 +208,14 @@
       R.songs = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] })); R.total = +m.n || 0; renderSongs();
     }
     else if (m.t === 'state') { R.state = m; renderState(); }
-    else if (m.t === 'yt' && Array.isArray(m.items)) { R.yt = m.items.slice(0, 15); renderSongs(); }
-    else if (m.t === 'note') { note(String(m.text || ''), !m.ok); if (!m.ok && R.ytQ && !R.yt) { R.ytQ = ''; renderSongs(); } }
+    else if (m.t === 'yt' && Array.isArray(m.items)) { R.yt = m.items.slice(0, 15); renderYt(); }
+    else if (m.t === 'admin') {
+      setAdmin(!!m.ok);
+      if (m.ok && m.token) store.set('admin', String(m.token).slice(0, 80));
+      if (!m.ok && m.forget) store.set('admin', '');
+      if (m.text) note(String(m.text), !m.ok);
+    }
+    else if (m.t === 'note') { note(String(m.text || ''), !m.ok); if (!m.ok && R.ytQ && !R.yt) { R.ytQ = ''; R.yt = []; renderYt(m.text); } }
   }
 
   function renderState() {
@@ -231,7 +239,7 @@
       first.addEventListener('click', () => send({ c: 'top', qid: item[0] }));
       const rm = el('button', 'btn', 'Remove'); rm.type = 'button';
       rm.addEventListener('click', () => send({ c: 'remove', qid: item[0] }));
-      const acts = el('div', 'acts'); acts.append(first, rm);
+      const acts = el('div', 'acts'); acts.append(first, rm); acts.hidden = !R.admin;
       li.classList.add('q');
       li.append(el('span', 'n', String(item[1])), t, acts);
       list.appendChild(li);
@@ -262,20 +270,8 @@
     const typed = $('search').value.trim();
     if (typed.length >= 3 && !/^\d+$/.test(typed)) {                     // not in the songbook? look on YouTube
       const li = el('li', 'row yt'), b = el('button', 'btn', 'Find “' + typed.slice(0, 40) + '” karaoke on YouTube'); b.type = 'button';
-      b.addEventListener('click', () => { if (send({ c: 'ytfind', q: typed })) { R.ytQ = typed; R.yt = null; b.disabled = true; b.textContent = 'Searching YouTube…'; } });
-      if (R.ytQ === typed && !R.yt) { b.disabled = true; b.textContent = 'Searching YouTube…'; }
+      b.addEventListener('click', () => { showTab('yt'); $('ytQ').value = typed; ytSearch(); });
       li.appendChild(b); list.appendChild(li);
-      if (R.yt && R.ytQ === typed) {
-        if (!R.yt.length) list.appendChild(el('li', 'empty', 'YouTube found no karaoke video for that. Try adding the artist.'));
-        for (const v of R.yt) {
-          const row = el('li', 'row ytv');
-          const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(v[0]) + '/default.jpg';
-          const t = el('div'); t.append(el('b', '', String(v[1])), el('small', '', 'YouTube · ' + String(v[2] || '')));
-          const add = el('button', 'btn hot', v[3] ? 'Reserve' : 'Add'); add.type = 'button';
-          add.addEventListener('click', () => { if (send({ c: 'yt', url: 'https://youtu.be/' + v[0], title: String(v[1]), artist: '' })) { add.disabled = true; add.textContent = 'Sent'; } });
-          row.append(img, t, add); list.appendChild(row);
-        }
-      }
     }
     const empty = $('songsEmpty');
     empty.hidden = shown > 0 || typed.length >= 3;
@@ -303,10 +299,49 @@
   $('tempoDown').addEventListener('click', () => send({ c: 'tempo', d: -1 }));
   let volTimer = null;
   $('vol').addEventListener('input', (e) => { clearTimeout(volTimer); const v = +e.target.value; volTimer = setTimeout(() => send({ c: 'volume', v }), 120); });
-  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-    for (const name of ['songs', 'queue', 'more']) $('tab-' + name).hidden = name !== b.dataset.tab;
-  }));
+  function showTab(name) {
+    document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === name)));
+    for (const n of ['songs', 'yt', 'queue', 'admin']) $('tab-' + n).hidden = n !== name;
+    if (name === 'yt' && !$('ytQ').value) setTimeout(() => $('ytQ').focus(), 50);
+  }
+  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  /* YouTube: the screen searches with its own Google key and sends back what it found */
+  function ytSearch() {
+    const q = $('ytQ').value.trim();
+    if (q.length < 2) { note('Type a song title first.', true); return; }
+    if (send({ c: 'ytfind', q })) { R.ytQ = q; R.yt = null; renderYt(); }
+  }
+  function renderYt(err) {
+    const list = $('ytList'), empty = $('ytEmpty');
+    list.textContent = '';
+    if (R.ytQ && !R.yt) { empty.hidden = false; empty.textContent = 'Searching YouTube for “' + R.ytQ + '”…'; return; }
+    if (R.yt && !R.yt.length) { empty.hidden = false; empty.textContent = err || 'YouTube found no karaoke video for that. Try adding the artist.'; return; }
+    if (!R.yt) { empty.hidden = false; empty.textContent = 'Search YouTube for a karaoke version of any song. Pick one and it is added to the queue.'; return; }
+    empty.hidden = true;
+    for (const v of R.yt) {
+      const row = el('li', 'row ytv');
+      const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(v[0]) + '/default.jpg';
+      const t = el('div'); t.append(el('b', '', String(v[1])), el('small', '', 'YouTube · ' + String(v[2] || '')));
+      const add = el('button', 'btn hot', 'Reserve'); add.type = 'button';
+      add.addEventListener('click', () => { if (send({ c: 'yt', url: 'https://youtu.be/' + v[0], title: String(v[1]), artist: '' })) { add.disabled = true; add.textContent = 'Sent'; } });
+      row.append(img, t, add); list.appendChild(row);
+    }
+  }
+  $('ytGo').addEventListener('click', ytSearch);
+  $('ytQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ytSearch(); } });
+  /* Admin: the controls stay hidden until the password set on the screen is given */
+  function setAdmin(on) {
+    R.admin = on;
+    $('adminCtl').hidden = !on; $('tabAdmin').hidden = !on;
+    $('adminBox').hidden = on;
+    if (!on && !$('tab-admin').hidden) showTab('songs');
+    if (R.state) renderState();
+  }
+  $('adminShow').addEventListener('click', () => { $('adminRow').hidden = false; $('adminShow').hidden = true; $('adminPw').focus(); });
+  const unlock = () => { const pw = $('adminPw').value; if (!pw) return; if (send({ c: 'admin', pw })) { $('adminPw').value = ''; } };
+  $('adminGo').addEventListener('click', unlock);
+  $('adminPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') unlock(); });
+  $('adminLock').addEventListener('click', () => { store.set('admin', ''); send({ c: 'lock' }, true); setAdmin(false); $('adminRow').hidden = true; $('adminShow').hidden = false; note('Locked. The controls are hidden on this phone.'); });
   $('ytSend').addEventListener('click', () => {
     const url = $('ytUrl').value.trim();
     if (!url) { note('Paste the YouTube link first.', true); return; }
@@ -354,6 +389,7 @@
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('online', wake);
   $('buildNo').textContent = $('buildNo2').textContent = 'Version ' + BUILD;
+  setAdmin(false); renderYt();
   if ('serviceWorker' in navigator) {                                   // so this page also picks up new versions at once
     const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').catch(() => {});

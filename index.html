@@ -42,6 +42,59 @@ html.tv :focus{outline:3px solid var(--gold);outline-offset:2px}
 html.tv #btnInstall,html.tv #pickFolder,html.tv .numinput{display:none!important}
 html.tv .song .btn{padding:8px 12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* the mixer */
+.sheet.mix{width:min(1120px,100%);gap:14px}
+.mixsec{border:1px solid var(--edge);border-radius:12px;padding:14px;display:grid;gap:12px;background:rgba(0,0,0,.12)}
+.mixsec h3{margin:0}
+.mixsec .note{font-size:13px}
+.sechead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.songmix{display:flex;gap:18px 34px;flex-wrap:wrap;align-items:flex-start}
+.faders{display:flex;gap:10px}
+.tone{display:grid;gap:12px;align-content:start;flex:1 1 260px;max-width:420px}
+.tone .slide{justify-content:space-between}
+.tone .slide input{width:170px}
+.tone .slide output{min-width:4.2em;text-align:right;color:var(--paper);text-transform:none;letter-spacing:0;font-variant-numeric:tabular-nums}
+.vf{display:grid;justify-items:center;gap:6px;width:64px;font-size:12px}
+.vf .vtop{font:700 13px/1 var(--display);color:var(--mute)}
+.vf .vtrack{position:relative;width:34px;height:150px;border-radius:8px;cursor:ns-resize;touch-action:none;outline-offset:3px}
+.vf .vtrack::before{content:"";position:absolute;left:50%;top:6px;bottom:6px;width:6px;margin-left:-3px;border-radius:3px;background:var(--ink);border:1px solid var(--edge)}
+.vf .vtrack i{position:absolute;left:50%;bottom:6px;width:6px;margin-left:-3px;border-radius:3px;background:var(--gold);opacity:.55;max-height:calc(100% - 12px)}
+.vf .vtrack b{position:absolute;left:1px;right:1px;height:14px;border-radius:5px;background:linear-gradient(var(--gold),#d99613);box-shadow:0 2px 6px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+.vf .vtrack:focus-visible b{outline:2px solid var(--paper);outline-offset:2px}
+.vf .vout{font-weight:700;font-variant-numeric:tabular-nums;color:var(--paper)}
+.vf .vname{font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);text-align:center;line-height:1.15;min-height:2.3em;overflow-wrap:anywhere}
+.vf.off{opacity:.4}
+.vf.small .vtrack{height:120px}
+.vf .ms{display:flex;gap:4px}
+.vf .tog{width:28px;height:26px}
+.chfaders{display:flex;gap:4px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
+.chfaders .vf{flex:0 0 66px}
+.chfaders .vname{text-transform:none;letter-spacing:0;font-size:11.5px;min-height:2.6em}
+.chfaders .empty{padding:16px;color:var(--mute);font-size:13px}
+.mics{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.miccard{border:1px solid var(--edge);border-radius:10px;padding:12px;display:grid;gap:10px;background:var(--deck)}
+.miccard .mhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.miccard .mhead b{font:700 16px/1 var(--display);margin-right:4px}
+.miccard .dev{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.miccard .meter{height:8px;flex:none;width:100%}
+.miccard .pills{display:flex;gap:6px;flex-wrap:wrap}
+.miccard .pills button{border:1px solid var(--edge);background:var(--ink);border-radius:99px;padding:6px 12px;font-size:12.5px;font-weight:700;color:var(--mute);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.miccard .pills button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.miccard .slide{justify-content:space-between}
+.miccard .slide input{width:150px}
+.miccard .slide output{min-width:3.4em;text-align:right;color:var(--paper);text-transform:none;letter-spacing:0}
+.miccard.offcard>*:not(.mhead){opacity:.45}
+.btn.on{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.btn.mute[aria-pressed="true"]{background:var(--rose);border-color:var(--rose);color:#2a0009}
+#micMonBtn[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#1d1400}
+.banks{display:grid;gap:8px}
+.bank{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--edge);border-radius:10px;padding:12px;background:var(--deck)}
+.bank b{display:block;font:700 15px/1.2 var(--display)}
+.bank span{display:block;font-size:13px;color:var(--mute)}
+.bank em{margin-left:auto;font-style:normal;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:99px;background:var(--gold);color:#1d1400;white-space:nowrap}
+.bank[aria-pressed="true"]{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+@media (max-width:640px){.vf .vtrack{height:120px}.songmix{gap:14px}}
 </style>
 </head>
 <body>
@@ -163,7 +216,7 @@ html.tv .song .btn{padding:8px 12px}
 .linkcard p{margin:0;color:var(--mute);max-width:52ch}
 .linkcard a.btn{text-decoration:none;font-size:17px;padding:12px 20px}
 
-.entry{position:absolute;right:3%;top:5%;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+.entry{position:absolute;left:3%;top:5%;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
 .entry .digits{font:700 clamp(20px,3vw,40px)/1 var(--display);letter-spacing:.14em;color:var(--gold);background:rgba(4,9,13,.82);border:2px solid var(--gold);border-radius:10px;padding:8px 14px;font-variant-numeric:tabular-nums}
 .entry .who{background:rgba(4,9,13,.82);border-radius:8px;padding:4px 10px;font-weight:600;max-width:46vw;overflow-wrap:anywhere;text-align:right}
 .upnext{position:absolute;left:0;right:0;bottom:0;padding:8px 4%;background:linear-gradient(transparent,rgba(4,9,13,.86));color:var(--mute);font-weight:600;font-size:clamp(12px,1.400vw,17px);overflow-wrap:anywhere}
@@ -229,6 +282,7 @@ html.tv .song .btn{padding:8px 12px}
       </div>
       <div class="entry" id="entry" hidden><div class="digits" id="entryDigits"></div><div class="who" id="entryWho"></div></div>
       <div class="upnext" id="upnext" hidden></div>
+      <div class="suggest" id="suggest" hidden aria-live="polite"><span class="lbl">Suggested next</span><b class="sn" id="sgNum"></b><div class="st"><b id="sgTitle"></b><span id="sgArtist"></span></div><span class="hint" id="sgHint">Type the number to sing it</span></div>
       <button class="btn primary tapstart" id="tapstart" type="button" hidden>Tap to start the music</button>
     </div>
     <div class="transport">
@@ -334,6 +388,17 @@ html.full .stage{aspect-ratio:auto;height:100%}
 .fullexit{position:absolute;left:14px;top:14px;z-index:6;display:none;opacity:.9}
 html.full.poke .fullexit{display:inline-flex}
 html.tv .fullexit{display:none!important}
+/* a suggested song, bottom left of the stage */
+.suggest{position:absolute;left:3%;bottom:clamp(40px,9cqh,90px);z-index:3;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"lbl lbl" "num txt" "hint hint";gap:2px 12px;align-items:center;max-width:min(560px,60%);padding:10px 16px 10px 12px;border-radius:12px;background:rgba(9,18,24,.8);border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 22px rgba(0,0,0,.35);pointer-events:none;animation:sgIn .5s ease-out both}
+.suggest .lbl{grid-area:lbl;font:700 clamp(10px,1.6cqh,14px)/1.2 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.suggest .sn{grid-area:num;font:700 clamp(22px,5.4cqh,52px)/1 var(--display);color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:.03em}
+.suggest .st{grid-area:txt;min-width:0}
+.suggest .st b{display:block;font:800 clamp(14px,3cqh,28px)/1.15 var(--lyric);color:var(--paper);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suggest .st span{display:block;font-size:clamp(11px,2cqh,18px);color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suggest .hint{grid-area:hint;font-size:clamp(10px,1.5cqh,13px);color:var(--mute)}
+.stage[data-mode="video"] .suggest,.stage[data-mode="yt"] .suggest{opacity:.9}
+@keyframes sgIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.suggest{animation:none}}
 /* the remote's QR code in a corner of the stage */
 .qrcorner{position:absolute;right:clamp(8px,1.6cqw,22px);top:clamp(8px,1.6cqh,22px);z-index:4;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 8px 6px;border-radius:12px;background:rgba(9,18,24,.78);border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 22px rgba(0,0,0,.35);pointer-events:none}
 .qrcorner canvas{width:clamp(74px,17cqh,170px);height:clamp(74px,17cqh,170px);background:#fff;border-radius:6px}
@@ -627,6 +692,7 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
     <div class="setrow"><span class="cap">Count-in</span><div class="seg" id="setCount"></div></div>
     <h3>Screen</h3>
     <div class="setrow"><span class="cap">App colours</span><div class="seg wrap" id="setSkin"></div></div>
+    <div class="setrow"><span class="cap">Suggest a song to sing next</span><div class="seg" id="setSuggest"></div></div>
     <div class="setrow"><span class="cap">Full screen while singing</span><div class="seg" id="setAutoFull"></div></div>
     <div class="setrow"><span class="cap">Remote QR code on the screen</span><div class="seg" id="setQrCorner"></div></div>
     <div class="setrow"><span class="cap">Behind the lyrics</span><div class="seg" id="setBg"></div></div>
@@ -655,8 +721,17 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
         <div id="remCode" style="font:700 30px/1.2 var(--display);color:var(--gold);letter-spacing:.08em"></div>
       </div>
       <div class="row" style="justify-content:center"><button class="btn ghost" id="remNew" type="button">Make a new code</button></div>
-      <p style="font-size:13px">Anyone with the code can reserve and skip songs here. Making a new code disconnects every phone.</p>
+      <p style="font-size:13px">Anyone with the code can search, reserve songs and add YouTube songs. Making a new code disconnects every phone.</p>
     </div>
+    <div class="hr"></div>
+    <h3>Admin password</h3>
+    <p style="font-size:14px">With it, a phone can also play, pause, skip, change key, tempo and volume, manage the queue and send messages: tap Admin at the bottom of the remote.</p>
+    <div class="row">
+      <input class="field" id="remPw" type="password" placeholder="New admin password" autocomplete="new-password" style="flex:1 1 200px" aria-label="New admin password">
+      <button class="btn primary" id="remPwSave" type="button">Save</button>
+      <button class="btn ghost" id="remPwClear" type="button" hidden>Remove</button>
+    </div>
+    <p id="remPwState" style="font-size:13px"></p>
     <div id="remJoinBox">
       <div class="hr"></div>
       <p style="font-size:14px">Want this device to be the remote for another screen, such as the TV?</p>
@@ -698,32 +773,39 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
   </div>
 </div>
 
-<div class="pop" id="soundPop" hidden>
-  <h3>Tone</h3>
-  <label class="slide" for="bass">Bass <input id="bass" type="range" min="-12" max="12" step="1" value="0"><output id="bassOut">0</output></label>
-  <label class="slide" for="treble">Treble <input id="treble" type="range" min="-12" max="12" step="1" value="0"><output id="trebleOut">0</output></label>
-  <button class="btn ghost" id="toneReset" type="button">Set bass and treble back to 0</button>
-  <h3>The band <small>MIDI and KAR songs</small></h3>
-  <label class="slide" for="mixBass">Bass guitar <input id="mixBass" type="range" min="0" max="100" value="100"><output id="mixBassOut">100%</output></label>
-  <label class="slide" for="mixDrums">Drums <input id="mixDrums" type="range" min="0" max="100" value="100"><output id="mixDrumsOut">100%</output></label>
-  <label class="slide" id="guideWrap" for="guide">Melody guide <input id="guide" type="range" min="0" max="100" value="100"><output id="guideOut">100%</output></label>
-  <label class="slide" for="mixOthers">Others <input id="mixOthers" type="range" min="0" max="100" value="100"><output id="mixOthersOut">100%</output></label>
-  <div class="row" style="justify-content:space-between"><span class="cap">Echo</span><div class="seg" id="echoSeg"></div></div>
-  <div id="micBox" style="display:grid;gap:10px">
-    <h3>Microphone</h3>
-    <div class="row" style="flex-wrap:nowrap"><button class="btn" id="micToggle" type="button">Turn the microphone on</button><div class="meter" id="micMeter" title="Microphone level"><b></b></div></div>
-    <p id="micMsg">Used for a real score and for replays. Your voice is not uploaded anywhere.</p>
-    <div id="micMore" style="display:grid;gap:10px" hidden>
-      <label class="slide" for="micPick">Use <select class="field" id="micPick"></select></label>
-      <label class="slide" for="micLevel">Mic level <input id="micLevel" type="range" min="0" max="200" value="100"><output id="micLevelOut">100%</output></label>
-      <div class="row" style="justify-content:space-between"><span class="cap">Echo on the voice</span><div class="seg" id="micEcho"></div></div>
-      <div class="row" style="justify-content:space-between"><span class="cap">Voice on the speakers</span><div class="seg" id="micMon"></div></div>
-      <p>Put your voice on the speakers only with a hand-held or headset microphone. A laptop's built-in microphone will howl.</p>
-    </div>
+<!-- The mixer -->
+<div class="veil" id="dlgMix" hidden>
+  <div class="sheet mix" role="dialog" aria-modal="true" aria-labelledby="mixH">
+    <div class="head"><h2 id="mixH">Mixer</h2><button class="icon" type="button" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <section class="mixsec">
+      <h3>The song</h3>
+      <div class="songmix">
+        <div class="faders" id="songFaders"></div>
+        <div class="tone">
+          <label class="slide" for="bass">Bass boost <input id="bass" type="range" min="-12" max="12" step="1" value="0"><output id="bassOut">0 dB</output></label>
+          <label class="slide" for="treble">Treble <input id="treble" type="range" min="-12" max="12" step="1" value="0"><output id="trebleOut">0 dB</output></label>
+          <div class="setrow"><span class="cap">Echo</span><div class="seg" id="echoSeg"></div></div>
+          <div class="row"><button class="btn ghost" id="toneReset" type="button">Bass and treble back to 0</button></div>
+        </div>
+      </div>
+      <p class="note" id="songNote">Bass, drums, melody and others work on MIDI and KAR songs. Bass boost and treble work on every song.</p>
+    </section>
+    <section class="mixsec">
+      <div class="sechead"><h3>Instruments · each channel of the song</h3><button class="btn ghost" id="chAll" type="button">All back</button></div>
+      <div class="chfaders" id="chList"></div>
+    </section>
+    <section class="mixsec" id="micBox">
+      <div class="sechead"><h3>Microphones</h3><button class="btn" id="micMonBtn" type="button" aria-pressed="false">Mics on the speakers</button></div>
+      <p class="note" id="micMsg">Mic 1 is used for the score and for replays. Your voice is not uploaded anywhere.</p>
+      <div class="mics"><div class="miccard" id="mic1"></div><div class="miccard" id="mic2"></div></div>
+    </section>
+    <section class="mixsec">
+      <h3>Instrument sounds</h3>
+      <p class="note">The instruments every MIDI and KAR song is played with. Choose one to switch; the song that is playing carries on with it.</p>
+      <div class="banks" id="bankList"></div>
+      <p class="note" id="soundInfo"></p>
+    </section>
   </div>
-  <h3>Instruments in this song</h3>
-  <div id="chList"></div>
-  <p id="soundInfo"></p>
 </div>
 <div class="menu" id="menu" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
