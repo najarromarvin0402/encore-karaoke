@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 19;                                                  // shown in Settings, and told to remotes
+  const BUILD = 20;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1858,9 +1858,13 @@
     },
     push() {
       if (!this.conns.size) return;
-      let h = S.songs.length;
-      for (const x of S.songs) h = (Math.imul(h, 31) + x.title.length + x.title.charCodeAt(0) + (x.artist || '').length + (+x.num || 0)) | 0;
-      const a = S.songs.length + ':' + h, state = this.stateMsg(), b = JSON.stringify(state);
+      const now = Date.now();
+      if (S.songs.length !== this.bookN || now - (this.bookAt || 0) > 6000) {      // a long songbook is checked for changes every few seconds, not on every beat
+        let h = S.songs.length;
+        for (const x of S.songs) h = (Math.imul(h, 31) + x.title.length + x.title.charCodeAt(0) + (x.artist || '').length + (+x.num || 0)) | 0;
+        this.bookN = S.songs.length; this.bookAt = now; this.bookSig = S.songs.length + ':' + h;
+      }
+      const a = this.bookSig, state = this.stateMsg(), b = JSON.stringify(state);
       const songs = a !== this.lastSongs ? this.songsMsg() : null;
       for (const c of this.conns) {
         if (!c.open) continue;

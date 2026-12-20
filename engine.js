@@ -537,9 +537,15 @@
     _pump() {
       if (this.state !== 'playing') return;
       const now = Sound.ctx.currentTime, v = Sound.voice;
-      const look = document.hidden ? 1.6 : 0.3;
-      const horizon = this.aSong + (now + look - this.aCtx) * this.rate;
+      const look = document.hidden ? 1.6 : 0.5;
       const ev = this.midi.events;
+      // If the device was too busy to hand notes over in time, the late ones would all sound at once and the music
+      // would seem to rush. Hold the song for that moment instead, so it carries on in tempo from where it was.
+      if (this.idx < ev.length) {
+        const late = now - (this.aCtx + (ev[this.idx].t - this.aSong) / this.rate);
+        if (late > 0.08) { this.aCtx += late + 0.04; this.stalls = (this.stalls || 0) + 1; }
+      }
+      const horizon = this.aSong + (now + look - this.aCtx) * this.rate;
       while (this.idx < ev.length && ev[this.idx].t <= horizon) {
         const e = ev[this.idx++];
         const at = Math.max(now + 0.005, this.aCtx + (e.t - this.aSong) / this.rate);
