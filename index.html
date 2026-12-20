@@ -39,7 +39,7 @@ button{cursor:pointer}
 :root[data-skin="rose"]{--ink:#24101a;--deck:#301624;--rail:#421f31;--edge:#643249;--stage:#16080f;--glow:#6b2a47}
 :root[data-skin="charcoal"]{--ink:#15171a;--deck:#1d2024;--rail:#282c31;--edge:#3d4349;--stage:#0b0c0e;--glow:#33393f}
 html.tv :focus{outline:3px solid var(--gold);outline-offset:2px}
-html.tv #btnInstall,html.tv #pickFolder,html.tv #btnFull,html.tv .numinput{display:none!important}
+html.tv #btnInstall,html.tv #pickFolder,html.tv .numinput{display:none!important}
 html.tv .song .btn{padding:8px 12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -217,6 +217,8 @@ html.tv .song .btn{padding:8px 12px}
       <div class="interlude" id="interlude" hidden>♪ music ♪</div>
       <div class="pitch" id="pitchDot" hidden><i></i><span>On pitch</span></div>
       <div class="guestmsg" id="guestMsg" hidden></div>
+      <div class="qrcorner" id="qrCorner" hidden><canvas id="qrMini" width="264" height="264" aria-label="QR code to use a phone as the remote"></canvas><div><b>Scan to join</b><span id="qrMiniCode"></span></div></div>
+      <button class="btn fullexit" id="fullExit" type="button">Leave full screen</button>
       <div class="layer ytlayer"><div id="ytPlayer"></div></div>
       <div class="layer linkcard">
         <div class="num" id="lkNum"></div>
@@ -248,6 +250,11 @@ html.tv .song .btn{padding:8px 12px}
         <button class="icon small" id="tempoDown" type="button" aria-label="Slower"><svg><use href="#i-down"/></svg></button>
         <output id="tempoOut">100%</output>
         <button class="icon small" id="tempoUp" type="button" aria-label="Faster"><svg><use href="#i-up"/></svg></button>
+      </div>
+      <div class="dial" id="dialLy"><label for="lyOut">Lyrics</label>
+        <button class="icon small" id="lyEarlier" type="button" aria-label="Lyrics earlier" title="Lyrics earlier ([)"><svg><use href="#i-down"/></svg></button>
+        <output id="lyOut">0.0s</output>
+        <button class="icon small" id="lyLater" type="button" aria-label="Lyrics later" title="Lyrics later (])"><svg><use href="#i-up"/></svg></button>
       </div>
       <label class="slide" for="volume">Volume <input id="volume" type="range" min="0" max="100" value="80"></label>
       <button class="btn" id="btnSound" type="button" aria-expanded="false" aria-controls="soundPop">Mixer</button>
@@ -317,7 +324,48 @@ html.tv .song .btn{padding:8px 12px}
   .panel{border-left:0;border-top:1px solid var(--edge);min-height:420px}
   .pane{max-height:70vh}
 }
-#stagecol:fullscreen{width:100vw;height:100vh}
+/* full screen: the stage alone */
+html.full,html.full body{overflow:hidden}
+html.full #app{height:100%;min-height:0;grid-template-rows:minmax(0,1fr)}
+html.full #app>header.bar,html.full .panel,html.full .transport{display:none!important}
+html.full .floor{grid-template-columns:minmax(0,1fr)}
+html.full .stagecol{grid-template-rows:minmax(0,1fr)}
+html.full .stage{aspect-ratio:auto;height:100%}
+.fullexit{position:absolute;left:14px;top:14px;z-index:6;display:none;opacity:.9}
+html.full.poke .fullexit{display:inline-flex}
+html.tv .fullexit{display:none!important}
+/* the remote's QR code in a corner of the stage */
+.qrcorner{position:absolute;right:clamp(8px,1.6cqw,22px);top:clamp(8px,1.6cqh,22px);z-index:4;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 8px 6px;border-radius:12px;background:rgba(9,18,24,.78);border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 22px rgba(0,0,0,.35);pointer-events:none}
+.qrcorner canvas{width:clamp(74px,17cqh,170px);height:clamp(74px,17cqh,170px);background:#fff;border-radius:6px}
+.qrcorner div{display:flex;flex-direction:column;align-items:center;line-height:1.15}
+.qrcorner b{font-size:clamp(10px,1.7cqh,15px);color:var(--paper)}
+.qrcorner span{font:700 clamp(11px,2cqh,17px)/1.2 var(--display);color:var(--gold);letter-spacing:.06em}
+.qrcorner.wait{opacity:.55}
+.stage[data-mode="video"] .qrcorner,.stage[data-mode="yt"] .qrcorner{opacity:.85;transform:scale(.82);transform-origin:top right}
+/* the score: numbers spin during the drum roll, then the real one pops */
+.scorecard.spin .big{color:var(--paper);opacity:.9;filter:blur(.6px);animation:scwobble .16s linear infinite alternate}
+.scorecard.reveal .big{animation:scpop .7s cubic-bezier(.2,1.6,.4,1) both;text-shadow:0 .04em 0 #3a1d00,0 0 .35em rgba(255,184,46,.55)}
+.scorecard.reveal .word{animation:scrise .5s .15s ease-out both}
+@keyframes scwobble{from{transform:translateY(-2%) scale(.97)}to{transform:translateY(2%) scale(1.01)}}
+@keyframes scpop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.18);opacity:1}100%{transform:scale(1)}}
+@keyframes scrise{from{transform:translateY(30%);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.scorecard.spin .big,.scorecard.reveal .big,.scorecard.reveal .word{animation:none}}
+/* songbook: letters, counts, group headings, artists */
+.az{display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px}
+.az button{flex:0 0 auto;min-width:27px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--mute);font-weight:800;font-size:12px}
+.az button:hover{color:var(--paper)}
+.az button[aria-pressed="true"]{background:var(--gold);color:#1d1400}
+.az.dim{opacity:.4}
+.bookinfo{font-size:12px;color:var(--mute);min-height:1em}
+.bookinfo:empty{display:none}
+li.group{list-style:none;padding:12px 12px 5px;font:700 12px/1.2 var(--display);color:var(--gold);letter-spacing:.06em;border-bottom:1px solid rgba(44,73,87,.6);background:rgba(0,0,0,.12)}
+li.group.back{display:flex;align-items:center;gap:10px;font:700 14px/1.2 var(--body);color:var(--paper);letter-spacing:0}
+li.group.back .btn{padding:6px 10px;font-size:13px}
+li.artist{list-style:none;border-bottom:1px solid rgba(44,73,87,.6)}
+li.artist button{width:100%;display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:12px;border:0;background:none;text-align:left}
+li.artist button:hover{background:rgba(255,255,255,.04)}
+li.artist b{overflow-wrap:anywhere}
+li.artist span{color:var(--mute);font-size:13px;white-space:nowrap}
 </style>
   <aside class="panel">
     <div class="tabs" role="tablist">
@@ -330,9 +378,11 @@ html.tv .song .btn{padding:8px 12px}
         <div class="search">
           <input class="field" id="search" type="search" placeholder="Search by title, artist or number" autocomplete="off">
           <div class="chips" id="chips">
-            <button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="fav" aria-pressed="false">Favorites</button><button type="button" data-f="history" aria-pressed="false">History</button><button type="button" data-f="list" aria-pressed="false">Playlists</button>
+            <button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="artists" aria-pressed="false">Artists</button><button type="button" data-f="fav" aria-pressed="false">Favorites</button><button type="button" data-f="history" aria-pressed="false">History</button><button type="button" data-f="list" aria-pressed="false">Playlists</button>
             <button type="button" class="sort" id="sortBtn" title="Change the order of the list">By number</button>
           </div>
+          <div class="az" id="azBar" role="group" aria-label="First letter"></div>
+          <div class="bookinfo" id="bookInfo" role="status"></div>
           <div class="plbar" id="plBar" hidden><select class="field" id="plPick" aria-label="Playlist"></select><button class="btn" id="plAll" type="button">Reserve all</button><button class="btn ghost" id="plDel" type="button">Delete</button></div>
         </div>
         <ul class="songs" id="songList"></ul>
@@ -491,6 +541,11 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
       <label class="lab" for="edNum" style="flex:0 1 150px">Song number<input class="field" id="edNum" type="text" inputmode="numeric" maxlength="5" autocomplete="off"></label>
       <label class="lab" for="edOffset" style="flex:0 1 230px">Lyrics earlier (−) or later (+), in seconds<input class="field" id="edOffset" type="number" step="0.1" min="-10" max="10"></label>
     </div>
+    <div class="row">
+      <label class="lab" for="edKey" style="flex:0 1 150px">Key (−6 to +6)<input class="field" id="edKey" type="number" step="1" min="-6" max="6"></label>
+      <label class="lab" for="edTempo" style="flex:0 1 150px">Tempo (%)<input class="field" id="edTempo" type="number" step="5" min="50" max="150"></label>
+    </div>
+    <p style="margin:0;color:var(--mute);font-size:13px">The key, tempo and lyric timing you set while singing are kept for this song and used again next time.</p>
     <div id="edErr" class="err" hidden></div>
     <div class="row end"><button class="btn ghost" id="edDropLyrics" type="button" hidden>Remove the lyrics I added</button><button class="btn primary" id="edSave" type="button">Save</button></div>
   </div>
@@ -566,11 +621,14 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
     <div class="setrow"><span class="cap">Position on screen</span><div class="seg" id="setPos"></div></div>
     <h3>Singing</h3>
     <div class="setrow"><span class="cap">Score after a song</span><div class="seg" id="setScore"></div><span id="setScoreNote" style="color:var(--mute);font-size:13px;flex:1 1 220px"></span></div>
-    <div class="setrow"><span class="cap">Cheer sound</span><div class="seg" id="setCheer"></div></div>
+    <div class="setrow"><span class="cap">Clap after each song</span><div class="seg" id="setCheer"></div></div>
+    <div class="setrow"><span class="cap">Say numbers aloud</span><div class="seg" id="setSay"></div></div>
     <div class="setrow" id="setRecordRow"><span class="cap">Keep replays</span><div class="seg" id="setRecord"></div><span style="color:var(--mute);font-size:13px;flex:1 1 220px">Records the song with your voice while the microphone is on. The last three are kept until you close the app.</span></div>
     <div class="setrow"><span class="cap">Count-in</span><div class="seg" id="setCount"></div></div>
     <h3>Screen</h3>
     <div class="setrow"><span class="cap">App colours</span><div class="seg wrap" id="setSkin"></div></div>
+    <div class="setrow"><span class="cap">Full screen while singing</span><div class="seg" id="setAutoFull"></div></div>
+    <div class="setrow"><span class="cap">Remote QR code on the screen</span><div class="seg" id="setQrCorner"></div></div>
     <div class="setrow"><span class="cap">Behind the lyrics</span><div class="seg" id="setBg"></div></div>
     <div id="bgBox" style="display:grid;gap:12px">
       <div class="setrow"><span class="cap">Change picture</span><div class="seg wrap" id="setBgEvery"></div></div>

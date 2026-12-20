@@ -1,7 +1,7 @@
 /* MJN KaraOK: keeps a copy of the app on the device so it opens without the internet. */
-const VERSION = 'encore-v20';
+const VERSION = 'encore-v21';
 const CORE = ['./', 'index.html', 'app.js', 'engine.js', 'mic.js', 'spessa.min.js', 'spessasynth_processor.min.js',
-  'vendor/webaudio-tinysynth.min.js', 'vendor/peerjs.min.js', 'vendor/qrcode.js', 'remote.html', 'remote.js', 'relay.js', 'GeneralUserGS.sf3', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'vendor/webaudio-tinysynth.min.js', 'vendor/peerjs.min.js', 'vendor/qrcode.js', 'remote.html', 'remote.js', 'relay.js', 'sounds/yehey-clap.mp3', 'sounds/say-0.mp3', 'sounds/say-1.mp3', 'sounds/say-2.mp3', 'sounds/say-3.mp3', 'sounds/say-4.mp3', 'sounds/say-5.mp3', 'sounds/say-6.mp3', 'sounds/say-7.mp3', 'sounds/say-8.mp3', 'sounds/say-9.mp3', 'GeneralUserGS.sf3', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const KEEP = /\.(sf3|png|woff2?)$|\/vendor\//;                    // files that never change: answer from the copy first
 
 self.addEventListener('install', (e) => {

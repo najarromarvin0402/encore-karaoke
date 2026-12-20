@@ -100,9 +100,11 @@ button{cursor:pointer}
     <button class="btn primary" id="bToggle" type="button">Play</button>
     <button class="btn" id="bNext" type="button">Next</button>
     <button class="btn" id="bStop" type="button">Stop</button>
+    <button class="btn" id="bFull" type="button" aria-pressed="false">Full screen</button>
   </div>
   <div class="ctl">
     <div class="dial" id="dKey"><span class="cap">Key</span><button id="keyDown" type="button" aria-label="Lower the key">−</button><output id="keyOut">0</output><button id="keyUp" type="button" aria-label="Raise the key">+</button></div>
+    <div class="dial" id="dLy"><span class="cap">Lyrics</span><button id="lyDown" type="button" aria-label="Lyrics earlier">−</button><output id="lyOut">0.0s</output><button id="lyUp" type="button" aria-label="Lyrics later">+</button></div>
     <div class="dial"><span class="cap">Tempo</span><button id="tempoDown" type="button" aria-label="Slower">−</button><output id="tempoOut">100%</output><button id="tempoUp" type="button" aria-label="Faster">+</button></div>
   </div>
   <label class="vol" for="vol"><span class="cap">Volume</span><input id="vol" type="range" min="0" max="100" value="80"></label>

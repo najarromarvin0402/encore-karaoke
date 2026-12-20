@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 20;                                                  // shown in Settings, and told to remotes
+  const BUILD = 21;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -74,7 +74,7 @@
     filter: 'all', sort: LS.get('sort', 'num'), playlists: LS.get('playlists', []), pl: null, scoring: false, skipTo: 0, nameFor: null,
   };
   /* choices made in Settings and the Mixer; old saved values keep working because missing ones fall back to these */
-  const P = Object.assign({ font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
+  const P = Object.assign({ sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
     mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal', record: false, micWanted: false, micEcho: 'light', micLevel: 100, micMonitor: false, micDevice: '', lyPos: 'middle' }, LS.get('prefs', {}));
   if (P.score === true) P.score = 'fun'; else if (P.score === false) P.score = 'off';      // older saved choice was on or off
   if (!['fun', 'mic', 'off'].includes(P.score)) P.score = 'fun';
@@ -169,10 +169,13 @@
   const online = (s) => !!(s.cloud && !s.blob);                  // listed from Google Drive, not copied to this device yet
   const hasLyrics = (s) => !!s.lrc || !!s.builtIn || (online(s) && (s.kind === 'midi' || !!s.cloud.lrcId));
   const sortSongs = () => S.songs.sort((a, b) => (a.num < b.num ? -1 : a.num > b.num ? 1 : 0));
+  const KEYS = new WeakMap();                  // each song's folded title and artist, for the songbook (see keyOf)
   async function save(song) {
+    const was = KEYS.get(song);                // the songbook's sorted lists are rebuilt only when a title or artist changed
+    if (!was || was.src !== song.title + '\u0001' + (song.artist || '')) S.rev = (S.rev || 0) + 1;
     if (song.demo) {                          // practice songs are not stored as files; keep only what you changed about them
       const m = LS.get('demoMeta', {});
-      m[song.id] = { fav: !!song.fav, best: song.best || 0, lastSung: song.lastSung || 0, sung: song.sung || 0, lrc: song.lrc || null, offset: song.offset || 0 };
+      m[song.id] = { fav: !!song.fav, best: song.best || 0, lastSung: song.lastSung || 0, sung: song.sung || 0, lrc: song.lrc || null, offset: song.offset || 0, key: song.key || 0, tempo: song.tempo || 0 };
       LS.set('demoMeta', m);
       return;
     }
@@ -292,7 +295,7 @@
 
   /* ---------- playing songs ---------- */
   function haltPlayers() {
-    clearTimeout(S.endTimer);
+    clearTimeout(S.endTimer); Fx.stop('roll', 0.05);
     midiP.onend = null; mediaP.onend = null;
     midiP.unload(); mediaP.unload(); ytP.unload();
     S.player = null; S.lines = []; S.li = 0;
@@ -304,17 +307,19 @@
     $('seekFill').style.width = '0%';
     $('playIcon').setAttribute('href', '#i-play');
   }
-  function toIdle() { haltPlayers(); S.cur = null; setMode('idle'); renderAll(); }
+  function toIdle() { haltPlayers(); S.cur = null; setMode('idle'); if (S.full && S.fullAuto) setFull(false); renderAll(); }
 
   function applyControls() {
     const p = S.player;
     $('keyOut').textContent = (S.key > 0 ? '+' : '') + S.key;
     $('tempoOut').textContent = S.tempo + '%';
+    renderLyOffset();
     $('dialKey').classList.toggle('off', !!p && !p.canKey);
     $('dialKey').title = p && !p.canKey ? 'Key change works on MIDI and KAR songs' : '';
     $('guideWrap').hidden = !(p && p.hasGuide);
     if (!p) return;
-    p.setVolume(S.volume / 100); p.setGuide(S.guide / 100); p.setTempo(S.tempo / 100); p.setKey(S.key);
+    p.setVolume(S.volume / 100); p.setGuide(S.guide / 100); p.setTempo(S.tempo / 100); p.setKey(p.canKey ? S.key : 0);
+    remember();
     if (p.kind === 'midi') { p.setMix({ bass: P.mixBass / 100, drums: P.mixDrums / 100, others: P.mixOthers / 100 }); p.setEcho(P.echo); }
   }
 
@@ -323,8 +328,10 @@
     if (!p) return;
     try {
       if (!(await E.unlock())) { $('tapstart').hidden = false; return; }
+      Fx.warm();
       if (p.kind === 'midi' && !E.soundInfo().kind) $('nowTime').textContent = 'Loading instruments…';
       await p.play();
+      Fx.stop('clap', 1.2);
       S.lastSec = -1; renderSound();
       p.setVolume(S.volume / 100);
       $('tapstart').hidden = true;
@@ -335,7 +342,10 @@
 
   async function startSong(song) {
     haltPlayers();
-    S.cur = song; S.key = 0; S.tempo = 100; S.lastSec = -1;
+    if (P.autoFull && !S.full) setFull(true, true);
+    S.cur = song; S.lastSec = -1;
+    S.key = Math.max(-6, Math.min(6, song.key | 0));               // the key, tempo and lyric timing used last time for this song
+    S.tempo = song.tempo >= 50 && song.tempo <= 150 ? song.tempo : 100;
     song.lastSung = Date.now();
     if (P.bgEvery === 0) BG.next();
     $('tcNum').textContent = song.num; $('tcTitle').textContent = song.title; $('tcBy').textContent = song.artist || '';
@@ -406,6 +416,81 @@
     song.sung = (song.sung || 0) + 1; save(song);
   }
 
+  /* ---------- short sounds: spoken numbers, the clap, the drum roll ---------- */
+  const Fx = {
+    bufs: new Map(), loading: new Map(), cur: new Map(),
+    ctx() { const s = E._sound; return s && s.ctx && s.ctx.state === 'running' ? s : null; },
+    load(name) {
+      if (this.bufs.has(name)) return Promise.resolve(this.bufs.get(name));
+      if (this.loading.has(name)) return this.loading.get(name);
+      const job = (async () => {
+        const s = E._sound; if (!s || !s.ctx) return null;
+        const r = await fetch('sounds/' + name + '.mp3'); if (!r.ok) return null;
+        const buf = await s.ctx.decodeAudioData(await r.arrayBuffer());
+        this.bufs.set(name, buf); return buf;
+      })().catch(() => null).finally(() => this.loading.delete(name));
+      this.loading.set(name, job); return job;
+    },
+    warm() { if (!this.ctx()) return; for (let i = 0; i < 10; i++) this.load('say-' + i); this.load('yehey-clap'); },
+    play(name, level, slot) {                                     // slot: a second sound in the same slot cuts the first
+      const s = this.ctx(), buf = this.bufs.get(name);
+      if (!s || !buf) return null;
+      if (slot) this.stop(slot, 0.03);
+      const src = s.ctx.createBufferSource(), g = s.ctx.createGain();
+      src.buffer = buf; g.gain.value = level; src.connect(g); g.connect(s.input); src.start();
+      if (slot) { this.cur.set(slot, { src, g }); src.onended = () => { if (this.cur.get(slot) && this.cur.get(slot).src === src) this.cur.delete(slot); }; }
+      return src;
+    },
+    stop(slot, fade) {
+      const c = this.cur.get(slot), s = this.ctx();
+      if (!c || !s) return;
+      this.cur.delete(slot);
+      const now = s.ctx.currentTime, f = fade || 0.05;
+      try { c.g.gain.cancelScheduledValues(now); c.g.gain.setValueAtTime(c.g.gain.value, now); c.g.gain.linearRampToValueAtTime(0, now + f); c.src.stop(now + f + 0.02); } catch (e) {}
+    },
+    level() { return Math.max(0.25, S.volume / 100); },
+    async say(d) {                                                // the number just pressed, out loud
+      if (!P.sayNum || !/^[0-9]$/.test(d)) return;
+      if (!this.ctx()) { try { await E.unlock(); } catch (e) {} if (!this.ctx()) return; }
+      if (!this.bufs.has('say-' + d)) await this.load('say-' + d);
+      this.play('say-' + d, 0.9 * this.level(), 'say');
+      if (!this.bufs.has('yehey-clap')) this.warm();
+    },
+    async clap() {
+      if (!P.cheer) return null;
+      if (!this.ctx()) return null;
+      if (!this.bufs.has('yehey-clap')) await this.load('yehey-clap');
+      return this.play('yehey-clap', 0.62 * this.level(), 'clap');
+    },
+    clapLength() { const b = this.bufs.get('yehey-clap'); return b ? b.duration : 7.7; },
+    roll(dur) {                                                   // a snare roll that speeds up and swells, made on the spot
+      const s = this.ctx(); if (!s) return;
+      const ctx = s.ctx, sr = ctx.sampleRate, n = Math.floor(sr * dur), buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+      let t = 0;
+      while (t < dur - 0.02) {
+        const k = t / dur, at = Math.floor(t * sr), amp = 0.18 + 0.7 * k * k, len = Math.floor(sr * 0.045);
+        for (let i = 0; i < len && at + i < n; i++) {
+          const e = Math.exp(-i / (sr * 0.012));
+          d[at + i] += ((Math.random() * 2 - 1) * 0.85 + Math.sin(i / sr * 2 * Math.PI * 190) * 0.5) * amp * e;
+        }
+        t += 1 / (13 + 20 * k) * (0.85 + Math.random() * 0.3);
+      }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'peaking'; bp.frequency.value = 2400; bp.gain.value = 6;
+      const g = ctx.createGain(); g.gain.value = 0.55 * this.level();
+      src.connect(bp); bp.connect(g); g.connect(s.input); src.start();
+      this.stop('roll', 0.02); this.cur.set('roll', { src, g });
+    },
+    hit() {                                                       // the cymbal and boom on the reveal
+      const s = this.ctx(); if (!s) return;
+      const ctx = s.ctx, sr = ctx.sampleRate, n = Math.floor(sr * 1.6), buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) { const x = i / sr; d[i] = (Math.random() * 2 - 1) * Math.exp(-x / 0.45) * 0.55 + Math.sin(2 * Math.PI * 62 * x) * Math.exp(-x / 0.18) * 0.9; }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const g = ctx.createGain(); g.gain.value = 0.5 * this.level();
+      src.connect(g); g.connect(s.input); src.start();
+    },
+  };
+
   /* ---------- score for fun ---------- */
   const verdict = (n) => (n >= 100 ? 'Perfect!' : n >= 95 ? 'Superstar!' : n >= 88 ? 'Great singing!' : n >= 80 ? 'Nice one!' : 'Good try. Sing it again!');
   function cheer(score) {                    // applause made from short bursts of noise, plus a little chime
@@ -446,25 +531,41 @@
       : silent ? 'Check that the microphone is on and its level moves in the Mixer.'
       : P.score === 'mic' ? (Mic && Mic.on ? 'There was too little singing to measure in this song, so this score is for fun.' : 'The microphone is off, so this score is for fun.')
       : 'A score for fun';
-    $('scSong').textContent = song.num + ' · ' + song.title; $('scWord').textContent = ''; $('scNum').textContent = silent ? '–' : '0';
+    $('scSong').textContent = song.num + ' · ' + song.title; $('scWord').textContent = ''; $('scNum').textContent = silent ? '–' : '';
+    const card = document.querySelector('.scorecard');
+    card.classList.remove('reveal', 'spin');
     setMode('score');
+    clearTimeout(S.endTimer);
+    const hold = (sec) => { clearTimeout(S.endTimer); S.endTimer = setTimeout(then, Math.max(5200, sec * 1000)); };
     if (silent) {
       $('scWord').textContent = 'No singing heard';
-      clearTimeout(S.endTimer); S.endTimer = setTimeout(then, 6200);
+      Fx.clap().then((src) => { if (S.scoring) hold(src ? Fx.clapLength() + 0.3 : 6.2); });
+      hold(6.2);
       return;
     }
-    const t0 = performance.now();
-    (function tick() {
-      if (!S.scoring) return;
-      const k = Math.min(1, (performance.now() - t0) / 1500);
-      $('scNum').textContent = Math.round(score * (1 - Math.pow(1 - k, 3)));
-      if (k < 1) requestAnimationFrame(tick);
-      else { $('scWord').textContent = verdict(score); if (P.cheer) cheer(score); }
-    })();
     if (score > (song.best || 0)) song.best = score;
     save(song);
-    clearTimeout(S.endTimer);
-    S.endTimer = setTimeout(then, 6200);
+    // the suspense: a drum roll while the numbers spin, slowing down, then the reveal with the clap
+    const SUS = 2.8, t0 = performance.now();
+    $('scWord').textContent = 'And your score is…';
+    card.classList.add('spin');
+    Fx.roll(SUS);
+    let lastSwap = 0;
+    hold(SUS + 9);                                                // a safety net; the real wait is set at the reveal
+    (function tick() {
+      if (!S.scoring) { Fx.stop('roll', 0.05); return; }
+      const now = performance.now(), k = (now - t0) / (SUS * 1000);
+      if (k < 1) {
+        if (now - lastSwap > 45 + 260 * k * k) { lastSwap = now; $('scNum').textContent = String(40 + Math.floor(Math.random() * 60)); }
+        requestAnimationFrame(tick); return;
+      }
+      Fx.stop('roll', 0.03); Fx.hit();
+      $('scNum').textContent = String(score);
+      card.classList.remove('spin'); void card.offsetWidth; card.classList.add('reveal');
+      $('scWord').textContent = verdict(score);
+      Fx.clap().then((src) => { if (S.scoring) hold(src ? Fx.clapLength() + 0.3 : 5.2); });
+      if (!P.cheer || !Fx.ctx()) hold(5.2);
+    })();
   }
   function onSongEnd() {
     const song = S.cur;
@@ -472,7 +573,7 @@
     clearTimeout(S.endTimer);
     finishTake(song);
     if (P.score !== 'off' && song) S.endTimer = setTimeout(() => { if (S.cur === song) showScore(song, go); }, 600);
-    else S.endTimer = setTimeout(go, 2200);
+    else { Fx.clap(); S.endTimer = setTimeout(go, 2600); }
   }
   function nextPressed() {                   // Next after the last line still earns the score
     if (!S.queue.length && !S.cur) { toast('The queue is empty.'); return; }
@@ -521,19 +622,82 @@
   }
   const savePlaylists = () => LS.set('playlists', S.playlists);
   const curPlaylist = () => S.playlists.find((x) => x.id === S.pl) || S.playlists[0] || null;
-  const byTitle = new Intl.Collator(undefined, { sensitivity: 'base' });
+  /* The songbook: sorted lists are built once and kept until a song is added, removed or renamed, and search
+     ignores accents, capitals and punctuation, takes words in any order, and puts the best matches first. */
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const initial = (x) => (/^[a-z]/.test(x) ? x[0].toUpperCase() : x ? '#' : '');
+  function keyOf(s) {
+    const src = s.title + '\u0001' + (s.artist || '');
+    let k = KEYS.get(s);
+    if (!k || k.src !== src) { const ti = fold(s.title), ar = fold(s.artist); k = { src, t: ti, a: ar, all: ' ' + ti + ' ' + ar + ' ', tl: initial(ti), al: initial(ar) }; KEYS.set(s, k); }
+    return k;
+  }
+  const Book = {
+    sig: '', byNum: [], byTitle: [], byArtist: [], artists: [],
+    fresh() {
+      const sig = S.songs.length + ':' + (S.rev || 0) + ':' + (S.songs[0] && S.songs[0].id) + ':' + (S.songs.length && S.songs[S.songs.length - 1].id);
+      if (sig === this.sig) return;
+      this.sig = sig;
+      this.byNum = S.songs.slice();
+      const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+      const rows = this.byNum.map((s) => { const k = keyOf(s); return { s, t: k.t, a: k.a || '~~~', k }; });   // look each key up once, not in every comparison
+      this.byTitle = rows.slice().sort((p, q) => cmp(p.t, q.t) || cmp(p.s.num, q.s.num)).map((r) => r.s);
+      const byA = rows.sort((p, q) => cmp(p.a, q.a) || cmp(p.t, q.t));
+      this.byArtist = byA.map((r) => r.s);
+      const m = new Map();
+      for (const r of byA) { const k = r.k; if (!k.a) continue; const e = m.get(k.a); if (e) e.n++; else m.set(k.a, { key: k.a, name: r.s.artist.trim(), n: 1, l: k.al }); }
+      this.artists = Array.from(m.values());
+    },
+    find(list, q) {
+      const words = fold(q).split(' ').filter(Boolean);
+      if (!words.length) return list;
+      const fq = words.join(' '), digits = /^\d+$/.test(fq), out = [[], [], [], [], []];
+      for (const s of list) {
+        if (digits && s.num.startsWith(fq)) { out[s.num === fq ? 0 : 1].push(s); continue; }
+        const k = keyOf(s);
+        let starts = true, ok = true;
+        for (const w of words) {
+          if (k.all.includes(' ' + w)) continue;
+          if (k.all.includes(w) || s.num.includes(w)) { starts = false; continue; }
+          ok = false; break;
+        }
+        if (!ok) continue;
+        if (k.t.startsWith(fq)) out[1].push(s);
+        else if (starts && words.every((w) => (' ' + k.t).includes(' ' + w))) out[2].push(s);
+        else out[starts ? 3 : 4].push(s);
+      }
+      return out[0].concat(out[1], out[2], out[3], out[4]);
+    },
+  };
   function listForBook() {
-    let list = S.songs.slice();
+    Book.fresh();
+    if (S.filter === 'history') return S.songs.filter((s) => s.lastSung).sort((a, b) => b.lastSung - a.lastSung).slice(0, 100);
+    if (S.filter === 'list') { const pl = curPlaylist(); return pl ? pl.songIds.map((id) => S.songs.find((s) => s.id === id)).filter(Boolean) : []; }
+    if (S.filter === 'artists') return S.artist ? Book.byTitle.filter((s) => keyOf(s).a === S.artist) : [];
+    let list = S.sort === 'title' ? Book.byTitle : S.sort === 'artist' ? Book.byArtist : Book.byNum;
     if (S.filter === 'fav') list = list.filter((s) => s.fav);
-    else if (S.filter === 'history') return list.filter((s) => s.lastSung).sort((a, b) => b.lastSung - a.lastSung).slice(0, 100);
-    else if (S.filter === 'list') { const pl = curPlaylist(); return pl ? pl.songIds.map((id) => S.songs.find((s) => s.id === id)).filter(Boolean) : []; }
-    if (S.sort === 'title') list.sort((a, b) => byTitle.compare(a.title, b.title));
+    if (S.letter && !$('search').value.trim()) list = list.filter((s) => (S.sort === 'artist' ? keyOf(s).al : keyOf(s).tl) === S.letter);
     return list;
+  }
+  function renderAz() {
+    const bar = $('azBar');
+    if (!bar.childElementCount) {
+      for (const l of ['', '#'].concat('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''))) {
+        const b = el('button', '', l || 'All'); b.type = 'button'; b.dataset.l = l;
+        b.title = l ? (l === '#' ? 'Starting with a number or sign' : 'Starting with ' + l) : 'Every letter';
+        bar.appendChild(b);
+      }
+    }
+    const searching = !!$('search').value.trim();
+    bar.hidden = S.filter === 'history' || S.filter === 'list' || (S.filter === 'artists' && !!S.artist);
+    bar.classList.toggle('dim', searching);
+    Array.from(bar.children).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.l === (S.letter || ''))));
   }
   function renderFilters() {
     Array.from($('chips').querySelectorAll('[data-f]')).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === S.filter)));
-    $('sortBtn').textContent = S.sort === 'title' ? 'By title' : 'By number';
-    $('sortBtn').hidden = S.filter === 'history' || S.filter === 'list';
+    $('sortBtn').textContent = S.sort === 'title' ? 'By title' : S.sort === 'artist' ? 'By artist' : 'By number';
+    $('sortBtn').hidden = S.filter === 'history' || S.filter === 'list' || S.filter === 'artists';
+    renderAz();
     const bar = $('plBar'), pick = $('plPick'), pl = curPlaylist();
     bar.hidden = S.filter !== 'list';
     pick.textContent = '';
@@ -551,25 +715,63 @@
     return b;
   }
   const BOOK_MAX = 300;
+  function renderArtists(list, q) {                                 // the Artists view: every artist, then one artist's songs
+    let rows = Book.artists;
+    if (q) { const w = fold(q).split(' ').filter(Boolean); rows = rows.filter((a) => w.every((x) => (' ' + a.key).includes(' ' + x) || a.key.includes(x))); }
+    else if (S.letter) rows = rows.filter((a) => a.l === S.letter);
+    let n = 0;
+    for (const a of rows) {
+      if (++n > BOOK_MAX) break;
+      const li = el('li', 'artist'), b = el('button', '', ''); b.type = 'button';
+      b.append(el('b', '', a.name), el('span', '', a.n + (a.n === 1 ? ' song' : ' songs')));
+      b.addEventListener('click', () => { S.artist = a.key; S.artistName = a.name; $('search').value = ''; renderBook(); $('songList').parentElement.scrollTop = 0; });
+      li.appendChild(b); list.appendChild(li);
+    }
+    if (rows.length > BOOK_MAX) list.appendChild(el('li', 'more', 'Showing ' + BOOK_MAX + ' of ' + rows.length.toLocaleString() + ' artists. Pick a letter or type a name to find the rest.'));
+    $('bookInfo').textContent = rows.length.toLocaleString() + (rows.length === 1 ? ' artist' : ' artists') + (q ? ' match' : '');
+    return rows.length;
+  }
   function renderBook() {
-    const q = $('search').value.trim().toLowerCase();
+    clearTimeout(S.bookTimer);
+    const q = $('search').value.trim();
     const list = $('songList');
     const keep = keepFocus(list);
     list.textContent = '';
     renderFilters();
-    let shown = 0;
-    for (const s of listForBook()) {
-      if (q && !(s.title.toLowerCase().includes(q) || (s.artist || '').toLowerCase().includes(q) || s.num.includes(q))) continue;
+    if (S.filter === 'artists' && !S.artist) {
+      const n = renderArtists(list, q);
+      keep();
+      const empty = $('bookEmpty'); empty.hidden = n > 0;
+      empty.textContent = Book.artists.length ? 'No artist matches. Try another word.' : 'None of your songs has an artist yet. Name files "Artist - Title" to fill this in.';
+      return;
+    }
+    if (S.filter === 'artists') {
+      const back = el('li', 'group back'), b = el('button', 'btn ghost', '‹ All artists'); b.type = 'button';
+      b.addEventListener('click', () => { S.artist = ''; $('search').value = ''; renderBook(); });
+      back.append(b, el('span', '', S.artistName || '')); list.appendChild(back);
+    }
+    const base = listForBook(), found = q ? Book.find(base, q) : base;
+    const heads = !q && (S.filter === 'all' || S.filter === 'fav') && (S.sort === 'title' || S.sort === 'artist');
+    let shown = 0, lastHead = null;
+    $('bookInfo').textContent = q ? found.length.toLocaleString() + (found.length === 1 ? ' song matches' : ' songs match') + (found.length > BOOK_MAX ? '. Best matches first.' : '')
+      : S.filter === 'all' || S.filter === 'fav' ? found.length.toLocaleString() + (found.length === 1 ? ' song' : ' songs') + (S.letter ? ' under ' + S.letter : '')
+      : S.filter === 'artists' ? found.length.toLocaleString() + (found.length === 1 ? ' song by ' : ' songs by ') + (S.artistName || '') : '';
+    for (const s of found) {
       shown++;
-      if (shown > BOOK_MAX) continue;
+      if (shown > BOOK_MAX) { shown = found.length; break; }
+      if (heads) {
+        const k = keyOf(s), h = S.sort === 'artist' ? (s.artist || '').trim() || 'No artist listed' : k.tl || '#';
+        const hk = S.sort === 'artist' ? k.a : h;
+        if (hk !== lastHead) { lastHead = hk; list.appendChild(el('li', 'group', h)); }
+      }
       const li = songRow(s, {});
       const r = el('button', 'btn hot', 'Reserve'); r.type = 'button';
       r.addEventListener('click', () => reserve(s));
       li.append(heartBtn(s), r, iconBtn('i-more', 'More for ' + s.title, (ev) => openMenu(ev.currentTarget, s), true));
       list.appendChild(li);
     }
-    if (shown > BOOK_MAX) list.appendChild(el('li', 'more', 'Showing the first ' + BOOK_MAX + ' of ' + shown + ' songs. Search by title, artist or number to find the rest.'));
-    if (WEB && q.length >= 3 && !/^\d+$/.test(q) && S.filter !== 'list') {
+    if (shown > BOOK_MAX) list.appendChild(el('li', 'more', 'Showing the first ' + BOOK_MAX + ' of ' + shown.toLocaleString() + ' songs. Type a title, artist or number, or pick a letter, to find the rest.'));
+    if (WEB && q.length >= 3 && !/^\d+$/.test(q) && S.filter !== 'list' && S.filter !== 'artists') {
       const li = el('li', 'more'), b = el('button', 'btn', 'Find “' + $('search').value.trim().slice(0, 40) + '” karaoke on YouTube'); b.type = 'button';
       b.addEventListener('click', () => { const term = $('search').value.trim(); openDialog('dlgAdd'); ytFind(term); });
       li.appendChild(b); list.appendChild(li);
@@ -640,7 +842,7 @@
 
   /* ---------- number entry ---------- */
   function armDigits() { clearTimeout(S.digitsTimer); S.digitsTimer = setTimeout(() => { S.digits = ''; renderDigits(); }, 9000); }
-  function typeDigit(ch) { if (S.digits.length >= 5) S.digits = ''; S.digits += ch; armDigits(); renderDigits(); }
+  function typeDigit(ch) { if (S.digits.length >= 5) S.digits = ''; S.digits += ch; armDigits(); renderDigits(); Fx.say(ch); }
   function eraseDigit() { S.digits = S.digits.slice(0, -1); armDigits(); renderDigits(); }
   function enterDigits() {
     if (!S.digits) return false;
@@ -654,7 +856,9 @@
 
   /* on a phone or tablet: tapping the number boxes opens the number keyboard */
   $('numInput').addEventListener('input', (e) => {
+    const was = S.digits;
     S.digits = e.target.value.replace(/\D/g, '').slice(0, 5);
+    if (S.digits.length === was.length + 1 && S.digits.startsWith(was)) Fx.say(S.digits.slice(-1));
     armDigits(); renderDigits();
   });
   $('numInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (enterDigits()) e.target.blur(); } });
@@ -669,6 +873,25 @@
     if (p.state === 'playing') p.pause(); else { clearTimeout(S.endTimer); tryPlay(); }
   }
   function restart() { if (S.player) { clearTimeout(S.endTimer); S.player.seek(0); S.li = 0; if (S.player.state !== 'playing') tryPlay(); } }
+  function remember() {                                            // keep this song's key, tempo and lyric timing for next time
+    const s = S.cur, p = S.player; if (!s || !p) return;
+    const key = p.canKey ? S.key : (s.key || 0), tempo = S.tempo === 100 ? 0 : S.tempo;
+    if ((s.key || 0) === key && (s.tempo || 0) === tempo) return;
+    s.key = key; s.tempo = tempo;
+    clearTimeout(S.rememberTimer); S.rememberTimer = setTimeout(() => save(s), 700);
+  }
+  function nudgeLyrics(d) {
+    const s = S.cur; if (!s) return;
+    s.offset = Math.round(Math.max(-10, Math.min(10, (s.offset || 0) + d)) * 10) / 10;
+    renderLyOffset(); S.li = 0;
+    clearTimeout(S.rememberTimer); S.rememberTimer = setTimeout(() => save(s), 700);
+  }
+  function renderLyOffset() {
+    const o = (S.cur && S.cur.offset) || 0;
+    $('lyOut').textContent = (o > 0 ? '+' : o < 0 ? '−' : '') + Math.abs(o).toFixed(1) + 's';
+    $('dialLy').title = o ? 'Lyrics ' + Math.abs(o).toFixed(1) + ' s ' + (o > 0 ? 'later' : 'earlier') + ' for this song' : 'Move the lyrics earlier or later for this song';
+    $('dialLy').classList.toggle('off', !S.cur || !S.lines.length);
+  }
   function nudgeKey(d) {
     if (!S.player) return;
     if (!S.player.canKey) { toast('Key change works on MIDI and KAR songs.'); return; }
@@ -679,12 +902,26 @@
     if (S.player.kind === 'yt') d = d > 0 ? 25 : -25;              // YouTube only plays at quarter steps
     S.tempo = Math.max(50, Math.min(150, S.tempo + d)); applyControls();
   }
-  function fullScreen() {
-    const box = $('stagecol');
-    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-    if (!box.requestFullscreen) { toast('Full screen is not available here.'); return; }
-    box.requestFullscreen().catch(() => toast('Full screen is not available here.'));
+  /* Full screen: the stage alone fills the window (and, where the browser allows, the whole screen). */
+  function setFull(on, auto) {
+    on = !!on;
+    S.fullAuto = on && !!auto && (S.fullAuto || !S.full);
+    if (S.full === on) return;
+    S.full = on;
+    document.documentElement.classList.toggle('full', on);
+    const root = document.documentElement;
+    if (on && !auto && !TV && !document.fullscreenElement && root.requestFullscreen) { S.fsByUs = true; root.requestFullscreen().catch(() => { S.fsByUs = false; }); }
+    if (!on && document.fullscreenElement && S.fsByUs) { S.fsByUs = false; document.exitFullscreen().catch(() => {}); }
+    $('btnFull').setAttribute('aria-pressed', String(on));
+    if (on) { pokeFull(); toast(TV ? 'Full screen. Press Back to leave.' : TOUCH ? 'Full screen. Tap the screen to leave.' : 'Full screen. Press F or Esc to leave.'); }
+    redrawSlots(); setTimeout(redrawSlots, 350);
   }
+  function fullScreen() { setFull(!S.full); }
+  let pokeTimer = null;
+  function pokeFull() { if (!S.full) return; document.documentElement.classList.add('poke'); clearTimeout(pokeTimer); pokeTimer = setTimeout(() => document.documentElement.classList.remove('poke'), 2600); }
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && S.fsByUs) { S.fsByUs = false; if (S.full) setFull(false); } });
+  document.addEventListener('mousemove', pokeFull, { passive: true });
+  $('fullExit').addEventListener('click', () => setFull(false));
   $('btnPlay').addEventListener('click', togglePlay);
   $('btnRestart').addEventListener('click', restart);
   $('btnStop').addEventListener('click', () => { if (S.cur) toIdle(); });
@@ -692,6 +929,7 @@
   $('btnSkip').addEventListener('click', () => { if (S.player) { S.player.seek(S.skipTo); S.li = 0; $('btnSkip').hidden = true; } });
   $('keyUp').addEventListener('click', () => nudgeKey(1)); $('keyDown').addEventListener('click', () => nudgeKey(-1));
   $('tempoUp').addEventListener('click', () => nudgeTempo(5)); $('tempoDown').addEventListener('click', () => nudgeTempo(-5));
+  $('lyLater').addEventListener('click', () => nudgeLyrics(0.1)); $('lyEarlier').addEventListener('click', () => nudgeLyrics(-0.1));
   $('btnFull').addEventListener('click', fullScreen);
   $('tapstart').addEventListener('click', tryPlay);
   $('lkDone').addEventListener('click', playNext);
@@ -735,7 +973,16 @@
     clearTimeout(S.endTimer);
     p.seek(((e.clientX - r.left) / r.width) * p.duration); S.li = 0;
   });
-  $('search').addEventListener('input', renderBook);
+  $('search').addEventListener('input', () => { clearTimeout(S.bookTimer); S.bookTimer = setTimeout(renderBook, S.songs.length > 3000 ? 160 : 60); });   // wait for a pause in typing on a big songbook
+  $('search').addEventListener('keydown', (e) => { if (e.key === 'Enter') renderBook(); });
+  $('azBar').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const l = b.dataset.l || '';
+    S.letter = S.letter === l ? '' : l;
+    if (S.letter && S.sort === 'num' && S.filter !== 'artists') { S.sort = 'title'; LS.set('sort', S.sort); }   // a letter means titles in A to Z order
+    if ($('search').value) $('search').value = '';
+    renderBook(); $('songList').parentElement.scrollTop = 0;
+  });
 
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
@@ -797,6 +1044,7 @@
   }
   /* the Android app calls these: Back closes whatever is open, and leaving the app stops the music */
   window.encoreBack = () => {
+    if (S.full && !dialogOpen() && $('menu').hidden && $('soundPop').hidden && !S.digits) { setFull(false); return true; }
     if (!$('menu').hidden) { closeMenu(); restoreFocus(); return true; }
     for (const id of DIALOGS) if (!$(id).hidden) { closeDialog(id); restoreFocus(); return true; }
     if (!$('soundPop').hidden) { closeSound(); restoreFocus(); return true; }
@@ -824,7 +1072,7 @@
       if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); makerTap(); } else if (e.key === 'Backspace') { e.preventDefault(); makerUndo(); }
       return;
     }
-    if (e.key === 'Escape') { closeMenu(); closeSound(); for (const id of DIALOGS) if (!$(id).hidden) closeDialog(id); return; }
+    if (e.key === 'Escape') { const any = dialogOpen() || !$('menu').hidden; closeMenu(); closeSound(); for (const id of DIALOGS) if (!$(id).hidden) closeDialog(id); if (!any && S.full) setFull(false); return; }
     if (typing(e.target) || dialogOpen()) return;
     if (/^[0-9]$/.test(e.key)) { typeDigit(e.key); e.preventDefault(); return; }
     if (e.key === 'Backspace' && S.digits) { eraseDigit(); e.preventDefault(); return; }
@@ -839,6 +1087,8 @@
     else if (k === 'arrowdown') { nudgeKey(-1); e.preventDefault(); }
     else if (k === 'arrowright') nudgeTempo(5);
     else if (k === 'arrowleft') nudgeTempo(-5);
+    else if (k === '[') nudgeLyrics(-0.1);
+    else if (k === ']') nudgeLyrics(0.1);
   });
   /* after a mouse click, give the keyboard back to the stage so Space still pauses */
   document.addEventListener('click', (e) => {
@@ -915,7 +1165,7 @@
   let editing = null;
   function openEdit(song) {
     editing = song;
-    $('edTitle').value = song.title; $('edArtist').value = song.artist || ''; $('edNum').value = song.num; $('edOffset').value = song.offset || 0;
+    $('edTitle').value = song.title; $('edArtist').value = song.artist || ''; $('edNum').value = song.num; $('edOffset').value = song.offset || 0; $('edKey').value = song.key || 0; $('edTempo').value = song.tempo || 100;
     $('edErr').hidden = true;
     $('edDropLyrics').hidden = !song.lrc;
     openDialog('dlgEdit');
@@ -929,7 +1179,10 @@
     const clash = songByNum(num);
     if (clash && clash !== s) return bad('Number ' + num + ' already belongs to ' + clash.title + '.');
     s.title = title; s.artist = $('edArtist').value.trim(); s.num = num;
-    s.offset = Math.max(-10, Math.min(10, parseFloat($('edOffset').value) || 0));
+    s.offset = Math.round(Math.max(-10, Math.min(10, parseFloat($('edOffset').value) || 0)) * 10) / 10;
+    s.key = Math.max(-6, Math.min(6, parseInt($('edKey').value, 10) || 0));
+    const tp = parseInt($('edTempo').value, 10) || 100; s.tempo = tp === 100 ? 0 : Math.max(50, Math.min(150, tp));
+    if (S.cur === s) { S.key = s.key; S.tempo = s.tempo || 100; applyControls(); }
     sortSongs(); await save(s);
     closeDialog('dlgEdit'); renderAll();
     if (S.cur === s) { $('tcNum').textContent = s.num; $('tcTitle').textContent = s.title; $('tcBy').textContent = s.artist; }
@@ -1854,7 +2107,7 @@
     stateMsg() {
       const p = S.player;
       return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title.slice(0, 100), artist: (S.cur.artist || '').slice(0, 60) } : null, playing: !!(p && p.state === 'playing'),
-        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), qn: S.queue.length, queue: S.queue.slice(0, 60).map((q) => [q.qid, q.song.num, q.song.title.slice(0, 100)]) };
+        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), full: !!S.full, ly: (S.cur && S.cur.offset) || 0, hasLy: !!S.lines.length, qn: S.queue.length, queue: S.queue.slice(0, 60).map((q) => [q.qid, q.song.num, q.song.title.slice(0, 100)]) };
     },
     push() {
       if (!this.conns.size) return;
@@ -1889,10 +2142,12 @@
         case 'top': { const i = S.queue.findIndex((q) => q.qid === m.qid); if (i > 0) { S.queue.unshift(S.queue.splice(i, 1)[0]); renderAll(); } break; }
         case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
         case 'msg': showGuestMsg(m.text); break;
+        case 'full': setFull(m.on == null ? !S.full : !!m.on); break;
+        case 'lyrics': nudgeLyrics(m.d > 0 ? 0.1 : -0.1); break;
         case 'find': {                                                // a remote on the relay searches here instead of holding the whole songbook
-          const q = String(m.q || '').trim().toLowerCase().slice(0, 60), out = [];
-          for (const x of S.songs) {
-            if (q && !(x.title.toLowerCase().includes(q) || (x.artist || '').toLowerCase().includes(q) || x.num.includes(q))) continue;
+          const q = String(m.q || '').trim().slice(0, 60), out = [];
+          Book.fresh();
+          for (const x of (q ? Book.find(Book.byTitle, q) : Book.byTitle)) {
             out.push([x.id, x.num, x.title.slice(0, 80), (x.artist || '').slice(0, 40), x.kind]);
             if (out.length >= 50) break;
           }
@@ -1950,8 +2205,16 @@
     g.fillStyle = '#000';
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(off + c * cell, off + r * cell, cell, cell);
   }
+  function renderCornerQr() {
+    const box = $('qrCorner'), show = WEB && P.remote === true && P.qrCorner !== false && !!Remote.code && Remote.status !== 'off' && Remote.status !== 'missing';
+    box.hidden = !show;
+    if (!show) return;
+    if (box.dataset.code !== Remote.code) { box.dataset.code = Remote.code; drawQr($('qrMini'), Remote.link()); $('qrMiniCode').textContent = Remote.pretty(); }
+    box.classList.toggle('wait', Remote.status !== 'ready');
+  }
   function renderRemote() {
     if (!WEB) return;
+    renderCornerQr();
     $('btnRemote').hidden = false;
     const on = P.remote === true, n = Remote.conns.size;
     $('btnRemote').textContent = on && n ? 'Phone remote (' + n + ')' : 'Phone remote';
@@ -1994,7 +2257,8 @@
   /* ---------- songbook filters and playlists ---------- */
   $('chips').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'sortBtn') { S.sort = S.sort === 'title' ? 'num' : 'title'; LS.set('sort', S.sort); } else S.filter = b.dataset.f;
+    if (b.id === 'sortBtn') { S.sort = S.sort === 'num' ? 'title' : S.sort === 'title' ? 'artist' : 'num'; LS.set('sort', S.sort); if (S.sort === 'num') S.letter = ''; }
+    else { S.filter = b.dataset.f; S.artist = ''; }
     renderBook();
   });
   function openName(song) {
@@ -2110,6 +2374,9 @@
       : P.score === 'fun' ? 'A score for fun. It does not listen to your singing.' : '';
     if ($('setRecord')) seg('setRecord', [[true, 'On'], [false, 'Off']], ...pick('record'));
     seg('setCheer', [[true, 'On'], [false, 'Off']], ...pick('cheer'));
+    seg('setSay', [[true, 'On'], [false, 'Off']], ...pick('sayNum'));
+    seg('setAutoFull', [[true, 'On'], [false, 'Off']], ...pick('autoFull'));
+    seg('setQrCorner', [[true, 'On'], [false, 'Off']], () => P.qrCorner !== false, (v) => { setPref('qrCorner', v); renderCornerQr(); });
     seg('setCount', [['dots', 'Dots'], ['numbers', '3 2 1'], ['off', 'Off']], ...pick('count'));
     seg('setSkin', SKINS, ...pick('skin'));
     seg('setBg', [['lights', 'Stage lights'], ['mine', 'My pictures and videos']], ...pick('bg'));

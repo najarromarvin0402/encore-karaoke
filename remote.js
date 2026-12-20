@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 20;
+  const BUILD = 21;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -215,8 +215,11 @@
     $('nowTitle').textContent = s.cur ? s.cur.title : 'Nothing playing';
     $('nowSub').textContent = s.cur ? s.cur.num + (s.playing ? '' : ' · paused') : '';
     $('bToggle').textContent = s.playing ? 'Pause' : 'Play';
+    $('bFull').textContent = s.full ? 'Exit full' : 'Full screen'; $('bFull').setAttribute('aria-pressed', String(!!s.full));
     $('keyOut').textContent = (s.key > 0 ? '+' : '') + s.key;
     $('tempoOut').textContent = s.tempo + '%';
+    const ly = +s.ly || 0; $('lyOut').textContent = (ly > 0 ? '+' : ly < 0 ? '−' : '') + Math.abs(ly).toFixed(1) + 's';
+    $('dLy').classList.toggle('off', !s.cur || !s.hasLy);
     $('dKey').classList.toggle('off', !!s.cur && !s.canKey);
     if (document.activeElement !== $('vol')) $('vol').value = s.volume;
     const q = s.queue || [], list = $('queue');
@@ -238,12 +241,15 @@
     $('qBadge').hidden = !qn; $('qBadge').textContent = qn;
     if (qn > q.length) list.appendChild(el('li', 'empty', 'And ' + (qn - q.length) + ' more.'));
   }
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const keys = new WeakMap();
+  const keyOf = (s) => { let k = keys.get(s); if (!k) { k = ' ' + fold(s.title) + ' ' + fold(s.artist) + ' ' + s.num + ' '; keys.set(s, k); } return k; };
   function renderSongs() {
-    const q = $('search').value.trim().toLowerCase(), list = $('songs');
+    const q = $('search').value.trim().toLowerCase(), list = $('songs'), words = fold(q).split(' ').filter(Boolean);
     list.textContent = '';
     let shown = 0;
     for (const s of R.songs) {
-      if (!R.lite && q && !(s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || s.num.includes(q))) continue;
+      if (!R.lite && words.length) { const k = keyOf(s); if (!words.every((w) => k.includes(w))) continue; }
       if (++shown > 300) break;
       const li = el('li', 'row');
       const t = el('div'); t.append(el('b', '', s.title), el('small', '', s.artist || (s.kind === 'link' ? 'YouTube' : '')));
@@ -281,13 +287,16 @@
   $('code').addEventListener('input', (e) => { const c = clean(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; });
   let findTimer = null;
   $('search').addEventListener('input', () => {
-    if (!R.lite) { renderSongs(); return; }
+    if (!R.lite) { clearTimeout(findTimer); findTimer = setTimeout(renderSongs, R.songs.length > 3000 ? 140 : 30); return; }
     clearTimeout(findTimer); findTimer = setTimeout(() => Relay.say({ c: 'find', q: $('search').value.trim() }), 350);
   });
   $('bToggle').addEventListener('click', () => send({ c: 'toggle' }));
   $('bNext').addEventListener('click', () => send({ c: 'next' }));
   $('bRestart').addEventListener('click', () => send({ c: 'restart' }));
   $('bStop').addEventListener('click', () => send({ c: 'stop' }));
+  $('bFull').addEventListener('click', () => send({ c: 'full' }));
+  $('lyUp').addEventListener('click', () => send({ c: 'lyrics', d: 1 }));
+  $('lyDown').addEventListener('click', () => send({ c: 'lyrics', d: -1 }));
   $('keyUp').addEventListener('click', () => send({ c: 'key', d: 1 }));
   $('keyDown').addEventListener('click', () => send({ c: 'key', d: -1 }));
   $('tempoUp').addEventListener('click', () => send({ c: 'tempo', d: 1 }));
