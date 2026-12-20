@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 27;
+  const BUILD = 28;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };

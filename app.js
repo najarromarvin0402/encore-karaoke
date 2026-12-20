@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 27;                                                  // shown in Settings, and told to remotes
+  const BUILD = 28;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -2767,7 +2767,13 @@
       if (!item.blob) return Drive.mediaUrl(item.cloud);            // not copied to this device yet: play it straight from Google Drive
       if (!this.urls.has(item.id)) this.urls.set(item.id, URL.createObjectURL(item.blob)); return this.urls.get(item.id);
     },
-    live() { const d = this.items.find((x) => x.cloud); return d ? [d] : this.items; },   // the Drive video, when there is one, plays alone
+    // The Drive video, when there is one, plays alone; if Drive will not send it (its daily download limit for one
+    // file), the pictures and videos added here play instead until the app is opened again.
+    live() {
+      const d = this.items.find((x) => x.cloud), own = this.items.filter((x) => !x.cloud);
+      if (d && (this.driveFailed !== d.id || d.blob)) return [d];
+      return own.length ? own : d ? [d] : [];
+    },
     async load() {
       this.items = (await store.all('bgs')).filter((x) => x && (x.blob || x.cloud)); this.apply();
       setTimeout(() => this.tidy(), 4000);
@@ -2865,6 +2871,15 @@
       }
     },
   };
+  $('bgV').addEventListener('error', () => {
+    const v = $('bgV'), d = BG.items.find((x) => x.cloud);
+    if (!d || d.blob || v.dataset.item !== d.id + ':drive' || BG.driveFailed === d.id) return;
+    BG.driveFailed = d.id; v.removeAttribute('src'); v.dataset.item = ''; BG.i = -1;
+    const own = BG.items.some((x) => !x.cloud);
+    toast(own ? 'Google Drive is not sending bgv.mp4 right now (its daily download limit for that file). Playing your own background instead.'
+              : 'Google Drive is not sending bgv.mp4 right now (its daily download limit for that file). A shorter video, under 600 MB, avoids this.');
+    BG.apply();
+  });
   new MutationObserver(() => {                                     // a song with its own video hides the background: let it rest meanwhile
     const hidden = stage.dataset.mode === 'video' || stage.dataset.mode === 'yt', v = $('bgV');
     if (hidden) v.pause(); else if (stage.classList.contains('hasbg') && v.classList.contains('on') && v.paused) v.play().catch(() => {});
