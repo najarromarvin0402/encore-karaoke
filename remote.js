@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 16;
+  const BUILD = 17;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -100,7 +100,8 @@
       if (m.last !== false) { R.songs = R.incoming; R.incoming = []; renderSongs(); }
     }
     else if (m.t === 'state') { R.state = m; renderState(); }
-    else if (m.t === 'note') note(String(m.text || ''), !m.ok);
+    else if (m.t === 'yt' && Array.isArray(m.items)) { R.yt = m.items.slice(0, 15); renderSongs(); }
+    else if (m.t === 'note') { note(String(m.text || ''), !m.ok); if (!m.ok && R.ytQ && !R.yt) { R.ytQ = ''; renderSongs(); } }
   }
 
   function renderState() {
@@ -145,8 +146,26 @@
       li.append(el('span', 'n', s.num), t, r);
       list.appendChild(li);
     }
+    const typed = $('search').value.trim();
+    if (typed.length >= 3 && !/^\d+$/.test(typed)) {                     // not in the songbook? look on YouTube
+      const li = el('li', 'row yt'), b = el('button', 'btn', 'Find “' + typed.slice(0, 40) + '” karaoke on YouTube'); b.type = 'button';
+      b.addEventListener('click', () => { if (send({ c: 'ytfind', q: typed })) { R.ytQ = typed; R.yt = null; b.disabled = true; b.textContent = 'Searching YouTube…'; } });
+      if (R.ytQ === typed && !R.yt) { b.disabled = true; b.textContent = 'Searching YouTube…'; }
+      li.appendChild(b); list.appendChild(li);
+      if (R.yt && R.ytQ === typed) {
+        if (!R.yt.length) list.appendChild(el('li', 'empty', 'YouTube found no karaoke video for that. Try adding the artist.'));
+        for (const v of R.yt) {
+          const row = el('li', 'row ytv');
+          const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(v[0]) + '/default.jpg';
+          const t = el('div'); t.append(el('b', '', String(v[1])), el('small', '', 'YouTube · ' + String(v[2] || '')));
+          const add = el('button', 'btn hot', v[3] ? 'Reserve' : 'Add'); add.type = 'button';
+          add.addEventListener('click', () => { if (send({ c: 'yt', url: 'https://youtu.be/' + v[0], title: String(v[1]), artist: '' })) { add.disabled = true; add.textContent = 'Sent'; } });
+          row.append(img, t, add); list.appendChild(row);
+        }
+      }
+    }
     const empty = $('songsEmpty');
-    empty.hidden = shown > 0;
+    empty.hidden = shown > 0 || typed.length >= 3;
     empty.textContent = R.songs.length ? 'No songs match. Try another word.' : 'The songbook on the screen is empty.';
   }
 

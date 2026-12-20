@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 16;                                                  // shown in Settings, and told to remotes
+  const BUILD = 17;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -569,9 +569,14 @@
       list.appendChild(li);
     }
     if (shown > BOOK_MAX) list.appendChild(el('li', 'more', 'Showing the first ' + BOOK_MAX + ' of ' + shown + ' songs. Search by title, artist or number to find the rest.'));
+    if (WEB && q.length >= 3 && !/^\d+$/.test(q) && S.filter !== 'list') {
+      const li = el('li', 'more'), b = el('button', 'btn', 'Find “' + $('search').value.trim().slice(0, 40) + '” karaoke on YouTube'); b.type = 'button';
+      b.addEventListener('click', () => { const term = $('search').value.trim(); openDialog('dlgAdd'); ytFind(term); });
+      li.appendChild(b); list.appendChild(li);
+    }
     keep();
     const empty = $('bookEmpty');
-    empty.hidden = shown > 0;
+    empty.hidden = shown > 0 || (q.length >= 3 && list.childElementCount > 0);
     empty.textContent = !S.songs.length ? 'Your songbook is empty. Choose Add songs to bring in your music.'
       : q ? 'No songs match. Try another word.'
       : S.filter === 'fav' ? 'No favorites yet. Press the heart on a song to keep it here.'
@@ -1038,6 +1043,63 @@
     return m ? m[1] : (/^[A-Za-z0-9_-]{11}$/.test(url.trim()) ? url.trim() : null);
   }
   /* add a YouTube video to the songbook; used by the Add songs box and by the phone remote */
+  /* ---------- find karaoke videos on YouTube by title ---------- */
+  /* Uses YouTube's own search service with the Google key already saved for Drive. A found video is added the same
+     way as a pasted link: it plays in YouTube's player on the stage. */
+  const YT = {
+    seen: new Map(), last: 0,
+    plain(s) { const a = document.createElement('textarea'); a.innerHTML = String(s || ''); return a.value; },   // titles arrive with &amp; and friends
+    explain(status, body) {
+      const err = (body && body.error) || {}, first = (err.errors && err.errors[0]) || {}, why = (first.reason || '') + ' ' + (err.status || ''), msg = err.message || '';
+      if (/quotaExceeded|dailyLimitExceeded|rateLimitExceeded/i.test(why)) return 'Today\'s YouTube searches are used up. They come back tomorrow.';
+      if (status === 400 && /API key not valid/i.test(msg)) return 'Google did not accept the key. Check it under Add songs, Set up Google Drive.';
+      if (/referer|referrer/i.test(msg)) return 'The Google key is limited to another website. In its settings, allow ' + location.origin + '/*';
+      if (/are blocked|API_KEY_SERVICE_BLOCKED/i.test(msg + why)) return 'Your Google key is not allowed to search YouTube yet. In Google Cloud, edit the key and add "YouTube Data API v3" to its API restrictions.';
+      if (/accessNotConfigured|SERVICE_DISABLED/i.test(why + msg) || /has not been used in project|is disabled/i.test(msg)) return 'YouTube search is not switched on for your Google key yet. In Google Cloud, enable "YouTube Data API v3", wait a minute, and try again.';
+      return 'YouTube search answered with an error' + (status ? ' (' + status + ')' : '') + '.' + (msg ? ' ' + msg.slice(0, 120) : '');
+    },
+    async search(q) {
+      q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (q.length < 2) return { error: 'Type a song title to search for.' };
+      if (!Drive.cfg.key) return { error: 'YouTube search uses your Google key. Set up Google Drive first, under Add songs.' };
+      const term = /karaoke|videoke|minus one|instrumental/i.test(q) ? q : q + ' karaoke';
+      const hit = this.seen.get(term.toLowerCase());
+      if (hit) return { q, items: hit };
+      let res;
+      try { res = await fetch('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '12', q: term, key: Drive.cfg.key })); }
+      catch (e) { return { error: 'Could not reach YouTube. Check the internet connection.' }; }
+      let body = null; try { body = await res.json(); } catch (e) {}
+      if (!res.ok) return { error: this.explain(res.status, body) };
+      const items = ((body && body.items) || []).filter((x) => x && x.id && x.id.videoId).map((x) => ({ id: x.id.videoId, title: this.plain(x.snippet && x.snippet.title).slice(0, 110), by: this.plain(x.snippet && x.snippet.channelTitle).slice(0, 50) }));
+      if (this.seen.size > 60) this.seen.clear();
+      this.seen.set(term.toLowerCase(), items);
+      return { q, items };
+    },
+  };
+  async function ytFind(q) {                                         // the search inside Add songs
+    const box = $('ytFound'), say = $('ytFindMsg');
+    $('ytFindQ').value = q;
+    box.textContent = ''; say.hidden = false; say.style.color = 'var(--mute)'; say.textContent = 'Searching YouTube…';
+    const r = await YT.search(q);
+    if (r.error) { say.style.color = 'var(--rose)'; say.textContent = r.error; return; }
+    if (!r.items.length) { say.textContent = 'YouTube found no karaoke video for that. Try the artist name as well.'; return; }
+    say.textContent = 'Choose a video. It is added to the songbook and reserved.';
+    for (const v of r.items) {
+      const li = el('li', 'ytrow');
+      const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = 'https://i.ytimg.com/vi/' + v.id + '/default.jpg';
+      const txt = el('div'); txt.append(el('b', '', v.title), el('small', '', v.by));
+      const have = S.songs.find((x) => x.yt === v.id);
+      const b = el('button', 'btn hot', have ? 'Reserve' : 'Add and reserve'); b.type = 'button';
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const res = await addYouTube('https://youtu.be/' + v.id, v.title, '');
+        if (res.song) { reserve(res.song); b.textContent = 'Reserved'; } else { b.disabled = false; toast(res.error || 'That video could not be added.'); }
+      });
+      li.append(img, txt, b); box.appendChild(li);
+    }
+    if (TV) { const f = box.querySelector('button'); if (f) f.focus(); }
+  }
+
   async function addYouTube(url, title, artist) {
     const id = youtubeId(String(url || ''));
     title = String(title || '').trim().slice(0, 120); artist = String(artist || '').trim().slice(0, 80);
@@ -1057,6 +1119,8 @@
     renderAll();
     return { song };
   }
+  $('ytFindGo').addEventListener('click', () => ytFind($('ytFindQ').value));
+  $('ytFindQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); ytFind($('ytFindQ').value); } });
   $('ytAdd').addEventListener('click', async () => {
     const err = $('ytErr');
     const res = await addYouTube($('ytUrl').value, $('ytTitle').value, $('ytArtist').value);
@@ -1759,6 +1823,13 @@
         case 'top': { const i = S.queue.findIndex((q) => q.qid === m.qid); if (i > 0) { S.queue.unshift(S.queue.splice(i, 1)[0]); renderAll(); } break; }
         case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
         case 'msg': showGuestMsg(m.text); break;
+        case 'ytfind': {                                              // the phone asks; the screen searches with its own key
+          if (Date.now() - (c.ytAt || 0) < 1500) { reply('One search at a time. Try again in a moment.', false); break; }
+          c.ytAt = Date.now();
+          const r = await YT.search(m.q);
+          if (r.error) reply(r.error, false); else { try { c.send({ t: 'yt', q: r.q, items: r.items.map((v) => [v.id, v.title, v.by, S.songs.some((x) => x.yt === v.id) ? 1 : 0]) }); } catch (e) {} }
+          break;
+        }
         case 'drive': {                                               // the phone hands over its Drive folder, so nobody types a key on a TV
           const link = String(m.link || '').trim().slice(0, 300), key = String(m.key || '').trim();
           if (!Drive.parse(link) || !/^[\w-]{20,200}$/.test(key)) { reply('That Drive setup does not look right. Set up Google Drive on this phone first.', false); break; }

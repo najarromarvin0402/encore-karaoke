@@ -51,6 +51,17 @@ File names:
 
 The app checks the folder each time it opens. Deleting a Drive song from the songbook hides it on that device only; it does not touch your Drive.
 
+## Find karaoke videos on YouTube
+
+Type a title in the songbook search (or under Add songs, or on the phone remote) and choose "Find … karaoke on YouTube". Pick a video and it is added to the songbook and reserved. It plays in YouTube's own player and needs the internet.
+
+This uses the same Google key as the Drive folder. Switch it on once:
+
+1. In Google Cloud, with your project selected, open **APIs & Services → Library**, find **YouTube Data API v3** and press Enable.
+2. Open **APIs & Services → Credentials**, edit your key, and under API restrictions tick **YouTube Data API v3** as well as Google Drive API. Save.
+
+Google gives each project a daily allowance of searches. When it runs out, searching stops until the next day; songs already added keep working.
+
 ## Credits
 
 - Instrument sounds: GeneralUser GS by S. Christian Collins (`LICENSE-GeneralUserGS.txt`).

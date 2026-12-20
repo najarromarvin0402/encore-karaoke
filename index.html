@@ -278,6 +278,12 @@ html.tv .song .btn{padding:8px 12px}
 .field::placeholder{color:var(--mute)}
 .songs{list-style:none;margin:0;padding:0}
 .song{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid rgba(44,73,87,.6)}
+.ytlist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ytrow{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:12px;align-items:center}
+.ytrow img{width:96px;height:54px;object-fit:cover;border-radius:6px;background:var(--rail)}
+.ytrow b{display:block;line-height:1.25;overflow-wrap:anywhere}
+.ytrow small{color:var(--mute)}
+@media (max-width:560px){.ytrow{grid-template-columns:72px minmax(0,1fr)}.ytrow img{width:72px;height:40px}.ytrow .btn{grid-column:1/-1}}
 .songs .more,li.more{padding:14px 12px;color:var(--mute);font-size:13px;text-align:center;list-style:none}
 .song .n{font:700 13px/1 var(--display);color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:.04em}
 .song .t{min-width:0}
@@ -435,7 +441,15 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
     <p id="addDriveNote">Keep your songs in one Drive folder and every device shows the same songbook.</p>
     <div class="row end"><button class="btn" id="btnDrive" type="button">Set up Google Drive</button></div>
     <div class="hr"></div>
-    <h2 style="font-size:15px">Add a YouTube karaoke video</h2>
+    <h2 style="font-size:15px">Find a karaoke video on YouTube</h2>
+    <div class="row">
+      <input class="field" id="ytFindQ" type="search" placeholder="Song title, and the artist if you know it" autocomplete="off" style="flex:1 1 220px" aria-label="Song title to find on YouTube">
+      <button class="btn primary" id="ytFindGo" type="button">Search YouTube</button>
+    </div>
+    <div id="ytFindMsg" role="status" style="font-size:14px;font-weight:600" hidden></div>
+    <ul id="ytFound" class="ytlist"></ul>
+    <div class="hr"></div>
+    <h2 style="font-size:15px">Or paste a YouTube link</h2>
     <p>The song gets a number in your songbook and plays on the stage when its turn comes. It needs the internet.</p>
     <div class="row">
       <label class="lab" for="ytUrl">YouTube link<input class="field" id="ytUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"></label>
