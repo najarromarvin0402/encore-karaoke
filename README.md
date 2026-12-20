@@ -29,6 +29,7 @@ A home karaoke player that runs in the browser and installs as an app on a PC, p
 - Phone remote for guests: search, reserve and add YouTube songs. Play, pause, skip, key, tempo, volume, the queue and messages need the admin password set on the screen (Phone remote → Admin password).
 - Voices that sing along: the melody guide can be sung by a voice ("aah" or "ooh"); a song can have a singer's vocal track (⋯ menu → Add a vocal track, or a file named like `Song (vocal).mp3` beside `Song.mid`, also in the Drive folder); and the voice from a replay can be kept as a duet partner that sings along next time. Vocals and Duet have their own faders in the Mixer. They follow the song's time and tempo but not a key change.
 - The songbook opens on Popular: favourite Filipino videoke songs found in your songbook. Pinoy, International and Others sort every song by its artist and the language of its title (on the phone remote too).
+- Nicknames: each phone gives a nickname once; the screen shows who reserved the song being sung (top) and the next three reservations with their names (bottom).
 - A Vocal button (and the V key, and on the remote for admins): turns the song's vocal track on and off, or, for a MIDI/KAR song without one, has a voice sing the melody.
 - Voice effects for each microphone: Echo, Big echo, Studio, Hall and Stadium.
 - Lets you choose the lyric font, size and colours, the count-in, the app colours, and your own pictures or videos behind the lyrics.

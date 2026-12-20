@@ -222,8 +222,20 @@ html.tv .song .btn{padding:8px 12px}
 .entry{position:absolute;left:3%;top:5%;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
 .entry .digits{font:700 clamp(20px,3vw,40px)/1 var(--display);letter-spacing:.14em;color:var(--gold);background:rgba(4,9,13,.82);border:2px solid var(--gold);border-radius:10px;padding:8px 14px;font-variant-numeric:tabular-nums}
 .entry .who{background:rgba(4,9,13,.82);border-radius:8px;padding:4px 10px;font-weight:600;max-width:46vw;overflow-wrap:anywhere;text-align:right}
-.upnext{position:absolute;left:0;right:0;bottom:0;padding:8px 4%;background:linear-gradient(transparent,rgba(4,9,13,.86));color:var(--mute);font-weight:600;font-size:clamp(12px,1.400vw,17px);overflow-wrap:anywhere}
-.upnext b{color:var(--paper)}
+.upnext{position:absolute;left:0;right:0;bottom:0;padding:10px 4% 12px;background:linear-gradient(transparent,rgba(4,9,13,.9) 35%);color:var(--mute);font-weight:600;font-size:clamp(12px,1.35vw,17px);display:flex;flex-direction:column;gap:3px;pointer-events:none}
+.upnext .lbl{font-size:.75em;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.uprow{display:flex;align-items:baseline;gap:.6em;min-width:0}
+.uprow i{font-style:normal;color:var(--mute);width:1.1em;text-align:right;flex:none}
+.uprow .n{color:var(--gold);font-variant-numeric:tabular-nums;flex:none}
+.uprow .t{color:var(--paper);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.uprow em{font-style:normal;flex:none;margin-left:auto;padding:1px 10px;border-radius:99px;background:rgba(255,191,61,.16);color:var(--gold);font-size:.9em}
+.nowtop{position:absolute;top:12px;left:0;right:0;margin:0 auto;width:max-content;max-width:min(68%,900px);display:flex;align-items:center;gap:.8em;padding:8px 18px;border-radius:14px;background:rgba(4,9,13,.72);border:1px solid rgba(255,255,255,.08);font-size:clamp(12px,1.35vw,18px);pointer-events:none;z-index:3}
+.nowtop .nn{color:var(--gold);font-variant-numeric:tabular-nums;font-size:1.15em}
+.nowtop .nt{display:flex;flex-direction:column;min-width:0}
+.nowtop .nt b{color:var(--paper);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:1.1em}
+.nowtop .nt span{color:var(--mute);font-size:.85em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nowtop em{font-style:normal;flex:none;padding:3px 12px;border-radius:99px;background:var(--gold);color:#1d1400;font-weight:800;font-size:.85em}
+#stage[data-mode="score"] .nowtop,#stage[data-mode="idle"] .nowtop{display:none}
 .tapstart{position:absolute;inset:0;margin:auto;width:max-content;height:max-content;font-size:20px;padding:16px 26px;z-index:3}
 
 .transport{display:flex;align-items:center;gap:10px 14px;padding:10px 16px;background:var(--deck);border-top:1px solid var(--edge);flex-wrap:wrap}
@@ -285,6 +297,7 @@ html.tv .song .btn{padding:8px 12px}
       </div>
       <div class="entry" id="entry" hidden><div class="digits" id="entryDigits"></div><div class="who" id="entryWho"></div></div>
       <div class="upnext" id="upnext" hidden></div>
+      <div class="nowtop" id="nowTop" hidden><b class="nn" id="ntNum"></b><div class="nt"><b id="ntTitle"></b><span id="ntArtist"></span></div><em id="ntBy" hidden></em></div>
       <div class="suggest" id="suggest" hidden aria-live="polite"><span class="lbl">Suggested next</span><b class="sn" id="sgNum"></b><div class="st"><b id="sgTitle"></b><span id="sgArtist"></span></div><span class="hint" id="sgHint">Type the number to sing it</span></div>
       <button class="btn primary tapstart" id="tapstart" type="button" hidden>Tap to start the music</button>
     </div>

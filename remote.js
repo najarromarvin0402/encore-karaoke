@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 29;
+  const BUILD = 29.1;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -197,7 +197,7 @@
 
   function onData(m) {
     if (!m || typeof m !== 'object') return;
-    if (m.t === 'hello') { const tok = store.get('admin'); if (tok) setTimeout(() => send({ c: 'admin', token: tok }, true), 50); R.screenBuild = m.build || 0; if (R.screenBuild < BUILD) note('The karaoke screen is running an older version. Close and reopen the app on the screen.', true); else if (R.screenBuild > BUILD) note('This remote page is out of date. Reload it.', true); return; }
+    if (m.t === 'hello') { if (store.get('nick')) setTimeout(() => send({ c: 'nick', by: store.get('nick') }, true), 30); const tok = store.get('admin'); if (tok) setTimeout(() => send({ c: 'admin', token: tok }, true), 50); R.screenBuild = m.build || 0; if (R.screenBuild < BUILD) note('The karaoke screen is running an older version. Close and reopen the app on the screen.', true); else if (R.screenBuild > BUILD) note('This remote page is out of date. Reload it.', true); return; }
     if (m.t === 'songs' && Array.isArray(m.songs)) {                    // a long songbook arrives in pieces
       const part = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4], cat: s[5] || '', pop: +s[6] || 0 }));
       if (m.first !== false) R.incoming = [];
@@ -222,7 +222,7 @@
   function renderState() {
     const s = R.state; if (!s) return;
     $('nowTitle').textContent = s.cur ? s.cur.title : 'Nothing playing';
-    $('nowSub').textContent = s.cur ? s.cur.num + (s.playing ? '' : ' · paused') : '';
+    $('nowSub').textContent = s.cur ? s.cur.num + (s.cur.by ? ' · ' + s.cur.by : '') + (s.playing ? '' : ' · paused') : '';
     $('bToggle').textContent = s.playing ? 'Pause' : 'Play';
     $('bFull').textContent = s.full ? 'Exit full' : 'Full screen';
     $('bVocal').setAttribute('aria-pressed', String(!!s.vocalOn)); $('bVocal').classList.toggle('none', !s.vocal); $('bVocal').textContent = s.vocal === 'voice' ? 'Voice' : 'Vocal'; $('bFull').setAttribute('aria-pressed', String(!!s.full));
@@ -236,7 +236,7 @@
     list.textContent = '';
     q.forEach((item, i) => {
       const li = el('li', 'row');
-      const t = el('div'); t.append(el('b', '', String(item[2])), el('small', '', i === 0 ? 'Up next' : 'Number ' + (i + 1) + ' in line'));
+      const t = el('div'); t.append(el('b', '', String(item[2])), el('small', '', (i === 0 ? 'Up next' : 'Number ' + (i + 1) + ' in line') + (item[3] ? ' · ' + item[3] : '')));
       const first = el('button', 'btn', 'Sing next'); first.type = 'button'; first.hidden = i === 0;
       first.addEventListener('click', () => send({ c: 'top', qid: item[0] }));
       const rm = el('button', 'btn', 'Remove'); rm.type = 'button';
@@ -269,7 +269,7 @@
       const li = el('li', 'row');
       const t = el('div'); t.append(el('b', '', s.title), el('small', '', s.artist || (s.kind === 'link' ? 'YouTube' : '')));
       const r = el('button', 'btn hot', 'Reserve'); r.type = 'button';
-      r.addEventListener('click', () => send({ c: 'reserve', id: s.id }));
+      r.addEventListener('click', () => withNick({ c: 'reserve', id: s.id }));
       li.append(el('span', 'n', s.num), t, r);
       list.appendChild(li);
     }
@@ -290,6 +290,24 @@
     R.cat = b.dataset.c; $('songs').scrollTop = 0; window.scrollTo(0, 0);
     if (R.lite) askFind(); renderSongs();
   });
+  /* The nickname: asked once, kept on this phone, shown on the screen with each song reserved from here. */
+  let pending = null;
+  const myNick = () => store.get('nick');
+  function renderNick() { const n = myNick(); $('nickShow').textContent = n ? 'Singing as ' + n : 'Add your nickname'; $('nickShow').classList.toggle('none', !n); }
+  function askNick(m) { pending = m || null; $('nickIn').value = myNick(); $('nickAsk').hidden = false; setTimeout(() => $('nickIn').focus(), 50); }
+  let skipped = false;
+  function withNick(m) { const n = myNick(); if (!n && !skipped) { askNick(m); return false; } return send(n ? Object.assign({}, m, { by: n }) : m); }
+  function saveNick() {
+    const n = $('nickIn').value.replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (!n) { $('nickIn').focus(); return; }
+    store.set('nick', n); $('nickAsk').hidden = true; renderNick(); send({ c: 'nick', by: n }, true);
+    if (pending) { const m = pending; pending = null; withNick(m); }
+  }
+  $('nickShow').addEventListener('click', () => askNick(null));
+  $('nickSave').addEventListener('click', saveNick);
+  $('nickIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNick(); });
+  $('nickCancel').addEventListener('click', () => { skipped = true; $('nickAsk').hidden = true; if (pending) { const m = pending; pending = null; send(m); } });
+  renderNick();
   $('go').addEventListener('click', () => connect($('code').value));
   $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') connect($('code').value); });
   $('code').addEventListener('input', (e) => { const c = clean(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; });
@@ -336,7 +354,7 @@
       const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(v[0]) + '/default.jpg';
       const t = el('div'); t.append(el('b', '', String(v[1])), el('small', '', 'YouTube · ' + String(v[2] || '')));
       const add = el('button', 'btn hot', 'Reserve'); add.type = 'button';
-      add.addEventListener('click', () => { if (send({ c: 'yt', url: 'https://youtu.be/' + v[0], title: String(v[1]), artist: '' })) { add.disabled = true; add.textContent = 'Sent'; } });
+      add.addEventListener('click', () => { if (withNick({ c: 'yt', url: 'https://youtu.be/' + v[0], title: String(v[1]), artist: '' })) { add.disabled = true; add.textContent = 'Sent'; } });
       row.append(img, t, add); list.appendChild(row);
     }
   }
@@ -358,7 +376,7 @@
   $('ytSend').addEventListener('click', () => {
     const url = $('ytUrl').value.trim();
     if (!url) { note('Paste the YouTube link first.', true); return; }
-    if (send({ c: 'yt', url, title: $('ytTitle').value.trim(), artist: '' })) { $('ytUrl').value = ''; $('ytTitle').value = ''; }
+    if (withNick({ c: 'yt', url, title: $('ytTitle').value.trim(), artist: '' })) { $('ytUrl').value = ''; $('ytTitle').value = ''; }
   });
   $('msgSend').addEventListener('click', () => {
     const text = $('msg').value.trim();

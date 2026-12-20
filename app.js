@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 29;                                                  // shown in Settings, and told to remotes
+  const BUILD = 29.1;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -349,7 +349,7 @@
   async function startSong(song) {
     haltPlayers();
     if (P.autoFull && !S.full) setFull(true, true);
-    S.cur = song; S.lastSec = -1;
+    S.cur = song; S.lastSec = -1; S.curBy = S.nextBy || ''; S.nextBy = '';
     S.key = Math.max(-6, Math.min(6, song.key | 0));               // the key, tempo and lyric timing used last time for this song
     S.tempo = song.tempo >= 50 && song.tempo <= 150 ? song.tempo : 100;
     song.lastSung = Date.now();
@@ -718,11 +718,14 @@
   }
   function playNext() {
     if (!S.queue.length) { toIdle(); return; }
-    startSong(S.queue.shift().song);
+    const it = S.queue.shift(); S.nextBy = it.by || '';
+    startSong(it.song);
   }
-  function reserve(song) {
-    S.queue.push({ qid: ++S.qid, song });
-    if (!S.cur) playNext(); else { toast('Reserved ' + song.num + ' · ' + song.title); renderAll(); }
+  const nick = (x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+  function reserve(song, by) {
+    by = nick(by);
+    S.queue.push({ qid: ++S.qid, song, by });
+    if (!S.cur) playNext(); else { toast('Reserved ' + song.num + ' · ' + song.title + (by ? ' · ' + by : '')); renderAll(); }
   }
 
   /* ---------- lists ---------- */
@@ -1005,6 +1008,7 @@
     list.textContent = '';
     S.queue.forEach((item, i) => {
       const li = songRow(item.song, { queue: true });
+      if (item.by) { const who = li.querySelector('.t > span:last-child'); if (who) who.textContent = (who.textContent ? who.textContent + ' · ' : '') + 'reserved by ' + item.by; }
       const g = el('div', 'group');
       g.append(
         iconBtn('i-up', 'Move up', () => { if (i > 0) { S.queue.splice(i - 1, 0, S.queue.splice(i, 1)[0]); renderAll(); } }, true),
@@ -1015,9 +1019,25 @@
     keep();
     $('queueEmpty').hidden = S.queue.length > 0;
     const badge = $('qBadge'); badge.hidden = !S.queue.length; badge.textContent = S.queue.length;
-    const up = $('upnext');
+    const up = $('upnext');                                         // the next three reservations, at the bottom of the stage
     up.hidden = !S.queue.length || !S.cur;
-    if (S.queue.length) { up.textContent = 'Next: '; up.appendChild(el('b', '', label(S.queue[0].song))); }
+    up.textContent = '';
+    if (S.queue.length) {
+      up.appendChild(el('span', 'lbl', S.queue.length > 3 ? 'Up next · ' + S.queue.length + ' reserved' : 'Up next'));
+      S.queue.slice(0, 3).forEach((q, i) => {
+        const r = el('div', 'uprow'); r.append(el('i', '', String(i + 1)), el('b', 'n', q.song.num), el('span', 't', q.song.title + (q.song.artist ? ' · ' + q.song.artist : '')));
+        if (q.by) r.appendChild(el('em', '', q.by));
+        up.appendChild(r);
+      });
+    }
+    renderNowTop();
+  }
+  function renderNowTop() {                                         // the song being sung, and who reserved it, at the top of the stage
+    const box = $('nowTop'), s = S.cur;
+    box.hidden = !s;
+    if (!s) return;
+    $('ntNum').textContent = s.num; $('ntTitle').textContent = s.title; $('ntArtist').textContent = s.artist || '';
+    $('ntBy').hidden = !S.curBy; $('ntBy').textContent = S.curBy ? 'Reserved by ' + S.curBy : '';
   }
   function renderDigits() {
     const d = S.digits;
@@ -2523,8 +2543,8 @@
     },
     stateMsg() {
       const p = S.player;
-      return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title.slice(0, 100), artist: (S.cur.artist || '').slice(0, 60) } : null, playing: !!(p && p.state === 'playing'),
-        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), full: !!S.full, vocal: vocalKind(), vocalOn: vocalOn(), ly: (S.cur && S.cur.offset) || 0, hasLy: !!S.lines.length, qn: S.queue.length, queue: S.queue.slice(0, 60).map((q) => [q.qid, q.song.num, q.song.title.slice(0, 100)]) };
+      return { t: 'state', cur: S.cur ? { num: S.cur.num, title: S.cur.title.slice(0, 100), artist: (S.cur.artist || '').slice(0, 60), by: S.curBy || '' } : null, playing: !!(p && p.state === 'playing'),
+        key: S.key, tempo: S.tempo, volume: S.volume, canKey: !!(p && p.canKey), full: !!S.full, vocal: vocalKind(), vocalOn: vocalOn(), ly: (S.cur && S.cur.offset) || 0, hasLy: !!S.lines.length, qn: S.queue.length, queue: S.queue.slice(0, 60).map((q) => [q.qid, q.song.num, q.song.title.slice(0, 100), q.by || '']) };
     },
     push() {
       if (!this.conns.size) return;
@@ -2549,9 +2569,10 @@
       // guests may find, reserve and add YouTube songs; everything else needs the admin password set on this screen
       if (m.c === 'admin') { await Admin.check(c, m); return; }
       if (m.c === 'lock') { c.admin = false; return; }
-      if (!['reserve', 'ytfind', 'yt', 'find'].includes(m.c) && !c.admin) { reply(Admin.has() ? 'That needs the admin password. Tap Admin at the bottom.' : 'The controls are turned off for phones.', false); return; }
+      if (!['reserve', 'ytfind', 'yt', 'find', 'nick'].includes(m.c) && !c.admin) { reply(Admin.has() ? 'That needs the admin password. Tap Admin at the bottom.' : 'The controls are turned off for phones.', false); return; }
       switch (m.c) {
-        case 'reserve': { const x = song(); if (x) { reserve(x); reply('Reserved ' + x.num + ' · ' + x.title, true); } break; }
+        case 'nick': c.nick = nick(m.by); break;
+        case 'reserve': { const x = song(); if (x) { reserve(x, m.by || c.nick); reply('Reserved ' + x.num + ' · ' + x.title, true); } break; }
         case 'toggle': togglePlay(); break;
         case 'next': nextPressed(); break;
         case 'restart': restart(); break;
@@ -2561,7 +2582,7 @@
         case 'volume': { const v = Math.max(0, Math.min(100, Math.round(+m.v || 0))); S.volume = v; LS.set('volume', v); $('volume').value = v; if (S.player) S.player.setVolume(v / 100); break; }
         case 'remove': S.queue = S.queue.filter((q) => q.qid !== m.qid); renderAll(); break;
         case 'top': { const i = S.queue.findIndex((q) => q.qid === m.qid); if (i > 0) { S.queue.unshift(S.queue.splice(i, 1)[0]); renderAll(); } break; }
-        case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
+        case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song, m.by || c.nick); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
         case 'msg': showGuestMsg(m.text); break;
         case 'full': setFull(m.on == null ? !S.full : !!m.on); break;
         case 'vocal': toggleVocal(); break;
