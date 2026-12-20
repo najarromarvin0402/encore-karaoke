@@ -45,6 +45,8 @@ File names:
 - A `.lrc` lyrics file with the same name as a music file, in the same folder, is attached to it.
 - Start a name with five digits, such as `20015 - Artist - Title.kar`, and the song keeps that number on every device.
 
+- Name a video `bgv.mp4` and it plays behind the lyrics of every song, and on the waiting screen, on every device. It is not listed as a song.
+
 The app checks the folder each time it opens. Deleting a Drive song from the songbook hides it on that device only; it does not touch your Drive.
 
 ## Credits

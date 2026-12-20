@@ -1014,7 +1014,9 @@
     for (const s of keepers) delete s.cloud;
     S.songs = S.songs.filter((s) => !drop.has(s)); S.queue = S.queue.filter((q) => !drop.has(q.song));
     await store.putMany(keepers); await store.delMany(Array.from(drop, (s) => s.id));
-    Drive.cfg = { link: '', key: '' }; LS.set('drive', Drive.cfg); LS.set('driveHidden', []);
+    const dbg = BG.items.find((x) => x.cloud);                      // a background video not copied here cannot play without the key
+    if (dbg && !dbg.blob) await BG.remove(dbg);
+    Drive.cfg = { link: '', key: '' }; LS.set('drive', Drive.cfg); LS.set('driveHidden', []); LS.set('driveBgOff', '');
     renderAll(); renderDrive('Disconnected. Songs already copied to this device stay in the songbook.');
   });
   $('pickFiles').addEventListener('click', () => $('fileInput').click());
@@ -1146,6 +1148,7 @@
   /* ---------- songs kept in a Google Drive folder ---------- */
   /* The folder is shared as "Anyone with the link". The app lists it with the owner's own Google key, shows every
      song in the songbook, and copies a song to this device the first time it is sung. */
+  const BGV = /^bgv\.(mp4|webm)$/i;
   const Drive = {
     cfg: LS.get('drive', { link: '', key: '' }), busy: false,
     on() { return !!(this.cfg.link && this.cfg.key && this.parse(this.cfg.link)); },
@@ -1208,7 +1211,10 @@
         const hidden = new Set(LS.get('driveHidden', [])), known = new Map();
         for (const s of S.songs) if (s.cloud) known.set(s.cloud.id, s);
         const lrcs = new Map(), media = [];
+        const bgs = files.filter((f) => BGV.test(f.name)).sort((a, b) => a.path.length - b.path.length);   // bgv.mp4: the video behind the lyrics, not a song
+        const bgIds = new Set(bgs.map((f) => f.id));
         for (const f of files) {
+          if (bgIds.has(f.id)) continue;
           const k = kindOf({ name: f.name, type: '' });
           if (k === 'lrc') lrcs.set((f.path + splitName(f.name)[0]).toLowerCase(), f); else if (k) media.push([f, k]);
         }
@@ -1239,7 +1245,7 @@
         }
         if (changed.length && !(await store.putMany(changed)) && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song list. It stays until you close the page.'); }
         let gone = 0;                                                // taken out of the folder, and never copied here: drop it from the book
-        const drop = new Set(S.songs.filter((s) => s.cloud && !seen.has(s.cloud.id) && !s.blob && S.cur !== s));
+        const drop = new Set(S.songs.filter((s) => s.cloud && S.cur !== s && (bgIds.has(s.cloud.id) || (!seen.has(s.cloud.id) && !s.blob))));
         if (drop.size) {
           S.songs = S.songs.filter((s) => !drop.has(s)); S.queue = S.queue.filter((q) => !drop.has(q.song));
           await store.delMany(Array.from(drop, (s) => s.id)); gone = drop.size;
@@ -1247,9 +1253,11 @@
         this.cfg.count = media.length; this.cfg.checked = Date.now(); LS.set('drive', this.cfg);
         sortSongs(); renderAll();
         if (!quiet || added) toast(added ? 'Added ' + added + (added === 1 ? ' song' : ' songs') + ' from Google Drive.' : 'The songbook already matches the Drive folder.');
-        return { added, attached, gone, full, total: media.length };
+        if (bgs[0]) BG.fromDrive(bgs[0]).catch(() => {});
+        return { added, attached, gone, full, total: media.length, bg: !!bgs[0] };
       } finally { this.busy = false; }
     },
+    mediaUrl(id) { return 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?' + new URLSearchParams({ alt: 'media', supportsAllDrives: 'true', key: this.cfg.key }); },
     async blob(id, rk, onPct, size) {
       const res = await this.call('files/' + encodeURIComponent(id), { alt: 'media', supportsAllDrives: 'true' }, rk ? [id + '/' + rk] : null);
       const total = +res.headers.get('Content-Length') || size || 0;
@@ -1293,11 +1301,12 @@
     if (!Drive.parse(link)) { renderDrive('That does not look like a Google Drive folder link. Open the folder in Drive, choose Share, then Copy link.', true); $('drvLink').value = link; $('drvKey').value = key; return; }
     if (key.length < 20) { renderDrive('Paste the key from Google Cloud. It is a long line of letters and numbers.', true); $('drvLink').value = link; $('drvKey').value = key; return; }
     Drive.cfg = Object.assign({}, Drive.cfg, { link, key }); LS.set('drive', Drive.cfg);
+    LS.set('driveBgOff', '');                                       // asking for a check brings back a background video removed earlier
     renderDrive('Looking in the folder…'); $('drvGo').disabled = true;
     try {
       const r = await Drive.sync(false, (n) => { $('drvStatus').textContent = 'Looking in the folder… ' + n.toLocaleString() + ' files so far'; });
       if (r && r.full) renderDrive('The songbook is full at ' + Drive.MAX.toLocaleString() + ' songs. ' + r.full.toLocaleString() + ' more in the folder were left out.', true);
-      else if (r) renderDrive(r.total ? 'Found ' + r.total.toLocaleString() + (r.total === 1 ? ' song' : ' songs') + ' in the folder' + (r.added ? ', ' + r.added.toLocaleString() + ' new.' : '. Nothing new.') : 'The folder has no song files yet. Put MIDI, KAR, MP3 or video files in it and check again.');
+      else if (r) renderDrive(r.total ? 'Found ' + r.total.toLocaleString() + (r.total === 1 ? ' song' : ' songs') + ' in the folder' + (r.added ? ', ' + r.added.toLocaleString() + ' new.' : '. Nothing new.') + (r.bg ? ' Background video found.' : '') : 'The folder has no song files yet. Put MIDI, KAR, MP3 or video files in it and check again.');
     } catch (e) { renderDrive(e.message, true); }
     $('drvGo').disabled = false;
   }
@@ -1896,22 +1905,49 @@
   /* ---------- your own pictures and videos behind the lyrics ---------- */
   const BG = {
     items: [], urls: new Map(), i: -1, timer: null, flip: false,
-    url(item) { if (!this.urls.has(item.id)) this.urls.set(item.id, URL.createObjectURL(item.blob)); return this.urls.get(item.id); },
-    async load() { this.items = (await store.all('bgs')).filter((x) => x && x.blob); this.apply(); },
+    url(item) {
+      if (!item.blob) return Drive.mediaUrl(item.cloud);            // not copied to this device yet: play it straight from Google Drive
+      if (!this.urls.has(item.id)) this.urls.set(item.id, URL.createObjectURL(item.blob)); return this.urls.get(item.id);
+    },
+    live() { const d = this.items.find((x) => x.cloud); return d ? [d] : this.items; },   // the Drive video, when there is one, plays alone
+    async load() { this.items = (await store.all('bgs')).filter((x) => x && (x.blob || x.cloud)); this.apply(); },
+    async fromDrive(f) {                                          // bgv.mp4 in the Drive folder: on for every song, on every device
+      if (LS.get('driveBgOff', '') === f.id || this.fetching) return;
+      let rec = this.items.find((x) => x.cloud);
+      const fresh = !rec || rec.cloud !== f.id || rec.size !== f.size;
+      if (fresh) {
+        if (rec && this.urls.has(rec.id)) { URL.revokeObjectURL(this.urls.get(rec.id)); this.urls.delete(rec.id); }
+        this.items = this.items.filter((x) => !x.cloud);
+        rec = { id: 'drive-bgv', name: f.name, kind: 'video', cloud: f.id, rk: f.rk || '', size: f.size, blob: null };
+        this.items.unshift(rec); await store.putTo('bgs', rec);
+        this.i = -1; setPref('bg', 'mine'); applyPrefs(); this.renderList();
+      }
+      if (rec.blob || f.size > 600e6) return;                     // a very long video keeps playing from Drive
+      this.fetching = true;
+      try {                                                       // keep a copy here so it plays without the internet
+        const got = await Drive.blob(f.id, f.rk, null, f.size);
+        if (got.size && this.items.includes(rec)) { rec.blob = new Blob([got], { type: /\.webm$/i.test(f.name) ? 'video/webm' : 'video/mp4' }); await store.putTo('bgs', rec); }
+      } catch (e) {} finally { this.fetching = false; }
+    },
     apply() {
-      const on = P.bg === 'mine' && this.items.length > 0;
+      const list = this.live(), on = P.bg === 'mine' && list.length > 0;
       stage.classList.toggle('hasbg', on);
       clearInterval(this.timer); this.timer = null;
       if (!on) { $('bgV').pause(); return; }
-      if (this.i < 0 || this.i >= this.items.length) this.next();
-      if (P.bgEvery > 0 && this.items.length > 1) this.timer = setInterval(() => this.next(), P.bgEvery * 1000);
+      if (this.i < 0 || this.i >= list.length) this.next();
+      else if (list[this.i].kind === 'video' && $('bgV').paused) $('bgV').play().catch(() => {});
+      if (P.bgEvery > 0 && list.length > 1) this.timer = setInterval(() => this.next(), P.bgEvery * 1000);
     },
     next() {
-      if (P.bg !== 'mine' || !this.items.length) return;
-      this.i = (this.i + 1) % this.items.length;
-      const item = this.items[this.i], a = $('bgA'), b = $('bgB'), v = $('bgV');
+      const list = this.live();
+      if (P.bg !== 'mine' || !list.length) return;
+      this.i = (this.i + 1) % list.length;
+      const item = list[this.i], a = $('bgA'), b = $('bgB'), v = $('bgV');
       const show = (node) => { for (const x of [a, b, v]) x.classList.toggle('on', x === node); if (node !== v) v.pause(); };
-      if (item.kind === 'video') { v.src = this.url(item); v.play().catch(() => {}); show(v); return; }
+      if (item.kind === 'video') {
+        if (v.dataset.item !== item.id + ':' + (item.blob ? 'here' : 'drive') || v.error) { v.dataset.item = item.id + ':' + (item.blob ? 'here' : 'drive'); v.src = this.url(item); }   // one video keeps running; it does not start over at every song
+        v.play().catch(() => {}); show(v); return;
+      }
       const img = this.flip ? a : b; this.flip = !this.flip;
       img.onload = () => show(img);
       img.src = this.url(item);
@@ -1929,6 +1965,7 @@
     },
     async remove(item) {
       this.items = this.items.filter((x) => x !== item);
+      if (item.cloud) LS.set('driveBgOff', item.cloud);               // do not fetch it again at the next check
       await store.del(item.id, 'bgs');
       if (this.urls.has(item.id)) { URL.revokeObjectURL(this.urls.get(item.id)); this.urls.delete(item.id); }
       this.i = -1; this.renderList(); this.apply();
@@ -1937,6 +1974,7 @@
       const box = $('bgList');
       box.textContent = '';
       if (!this.items.length) { box.appendChild(el('span', '', 'No pictures yet.')); return; }
+      if (this.items.some((x) => x.cloud)) $('bgMsg').textContent = 'Using bgv from your Google Drive folder for every song. Remove it here to use your own pictures instead.';
       for (const item of this.items) {
         const t = el('div', 'thumb');
         const m = document.createElement(item.kind === 'video' ? 'video' : 'img');
@@ -1947,6 +1985,10 @@
       }
     },
   };
+  new MutationObserver(() => {                                     // a song with its own video hides the background: let it rest meanwhile
+    const hidden = stage.dataset.mode === 'video' || stage.dataset.mode === 'yt', v = $('bgV');
+    if (hidden) v.pause(); else if (stage.classList.contains('hasbg') && v.classList.contains('on') && v.paused) v.play().catch(() => {});
+  }).observe(stage, { attributes: true, attributeFilter: ['data-mode'] });
   $('bgAdd').addEventListener('click', () => $('bgFile').click());
   $('bgFile').addEventListener('change', (e) => { BG.add(e.target.files); e.target.value = ''; });
 
