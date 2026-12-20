@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 28;                                                  // shown in Settings, and told to remotes
+  const BUILD = 29;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -71,7 +71,7 @@
     key: 0, tempo: 100, digits: '', digitsTimer: null, endTimer: null, qid: 0, lastSec: -1,
     autoNext: LS.get('autoNext', true), volume: LS.get('volume', 80), guide: LS.get('guide', 100), warnedSave: false,
     bass: LS.get('bass', 0), treble: LS.get('treble', 0),
-    filter: 'all', sort: LS.get('sort', 'num'), playlists: LS.get('playlists', []), pl: null, scoring: false, skipTo: 0, nameFor: null,
+    filter: 'popular', sort: LS.get('sort', 'num'), playlists: LS.get('playlists', []), pl: null, scoring: false, skipTo: 0, nameFor: null,
   };
   /* choices made in Settings and the Mixer; old saved values keep working because missing ones fall back to these */
   const P = Object.assign({ vocalOn: true, lastGuideVoice: 'aah', vocalLevel: 100, duetLevel: 100, guideVoice: 'instrument', suggest: true, bank: 'standard', mic2Wanted: false, mic2Device: '', mic2Level: 100, mic2Echo: 'light', micSide: 'both', mic2Side: 'both', micMute: false, mic2Mute: false, sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
@@ -763,8 +763,69 @@
     if (!k || k.src !== src) { const ti = fold(s.title), ar = fold(s.artist); k = { src, t: ti, a: ar, all: ' ' + ti + ' ' + ar + ' ', tl: initial(ti), al: initial(ar) }; KEYS.set(s, k); }
     return k;
   }
+  /* Categories: Pinoy, International, Others. Songs come with no labels, so each one is sorted by its artist (known
+     Filipino artists, and artists whose titles are mostly Filipino) and by the words of its title (Tagalog, Bisaya,
+     Ilocano). Others: songs with no artist, and labels such as Gospel, Christmas or Children's songs. */
+  const CAT_STRONG = new Set(('ang ng mga ikaw ako akin kita mahal puso pusong pag-ibig pagibig ibig bakit kung kapag kahit hindi wala walang huwag wag paano saan kailan sino sana muli ngayon bukas kahapon pangarap tadhana salamat ligaya lungkot sakit '
+    + 'langit ulan luha halik sayo sakin natin tayo kami sila siya lang lamang nang ating aking iyong iyo kanyang irog sinta giliw dalaga binata inay itay nanay tatay anak paalam alaala gabi araw dito diyan doon bawat tanging isang dalawa '
+    + 'mahalin minamahal iniibig pala kasi totoo tunay lagi palagi kailanman pagmamahal mahalaga mahirap magandang maganda ganda kaibigan pinoy pilipino pilipinas bayan buhok kamay mata labi tibok ibon bituin buwan hangin dagat '
+    + 'gugma akong imong imo dili kanimo ganahan nimo nako unsa ngano kaayo dagiti ayat diak ayan kenka kaniak pasko paskong awit kanta tao bata batang pasaway bahay kapatid pera talaga naman rin lahat sabihin ganyan ganito gihigugma kasingkasing dumteng mangga kasi').split(' '));
+  const CAT_WEAK = new Set('na pa sa si ka ko mo ni ba di ug nga po pag kay ano ito iyan yan ha'.split(' '));
+  const PINOY_LABEL = /\b(ilocano|ilokano|visayan|bisaya|cebuano|kapampangan|pampango|tagalog|pinoy|opm|filipino|pilipino|bicolano|bikolano|waray|hiligaynon|ilonggo|pangasinan|kundiman|harana)\b/;
+  const OTHER_LABEL = /^(gospel|children s songs?|childrens songs?|children songs?|kids? songs?|nursery rhymes?|christmas songs?|christmas|traditional|various artists?|various|instrumental|unknown|unknown artist|folk songs?|religious|worship|praise and worship|hymns?|medley|birthday songs?|birthday|anonymous|public domain|national anthem|school songs?)$/;
+  const PINOY_ARTISTS = new Set(('bamboo|nina|jose mari chan|south border|side a|freestyle|kyla|jay r|christian bautista|erik santos|moira dela torre|moira|ben ben|ben and ben|december avenue|sponge cola|spongecola|callalily|hale|silent sanctuary|mymp|sitti|lea salonga|charice|jake zyrus|morissette|morissette amon|kz tandingan|yeng constantino|juris|daryl ong|jed madela|zsa zsa padilla|lani misalucha|pops fernandez|kuh ledesma|joey albert|rico j puno|hajji alejandro|nonoy zuniga|basil valdez|rey valera|ric segreto|gino padilla|jamie rivera|dingdong avanzado|janno gibbs|randy santiago|jaya|vina morales|rachel alejandro|donna cruz|ella may saison|joey ayala|asin|up dharma down|iv of spades|juan karlos|juan karlos labajo|arthur nery|zack tabudlo|adie|maki|sb19|bini|lola amour|cup of joe|this band|the juans|imago|kamikazee|urbandub|franco|typecast|chicosci|itchyworms|orange and lemons|cueshe|6cyclemind|shamrock|rocksteddy|sandwich|pupil|wolfgang|introvoys|the teeth|teeth|razorback|true faith|neocolours|ariel rivera|regine velasquez|sarah geronimo|gary valenciano|martin nievera|ogie alcasid|sharon cuneta|eraserheads|rivermaya|parokya ni edgar|aegis|apo hiking society|apo|freddie aguilar|victor wood|max surban|april boy regino|jessa zaragoza|imelda papin|willie revillame|noel cabangon|jolina magdangal|angeline quinto|mabuhay singers|yoyoy villame|eddie peregrina|renz verano|siakol|michael v|four decade duo|grace saddam|bugoy drilon|piolo pascual|toni gonzaga|aiza seguerra|nora aunor|pilita corrales|didith reyes|claire dela fuente|eva eugenio|celeste legaspi|hotdog|vst and company|vst co|vst|sampaguita|hagibis|florante|cinderella|tito sotto|vic sotto|joey de leon|sharon|regine|mayonnaise|moonstar88|alamid|gloc 9|gloc9|afterimage|wency cornejo|sud|magnus haven|dionela|dilaw|sunkissed lola|bayani agbayani|sam concepcion|michael pangilinan|bituin escalante|dina bonnevie|lady pipay|marco sison|richard poon|jovit baldovino|jovit baldivino|kitchie nadal|barbie almalbis|barbie s cradle|paolo santos|nyoy volante|jason dy|katrina velarde|klarisse de guzman|jona|darren espanto|inigo pascual|james reid|nadine lustre|sam milby|kathryn bernardo|daniel padilla|vice ganda|anne curtis|sexbomb girls|viva hot babes|mike hanopol|joey generoso|hajji|rachelle ann go|lani|ice seguerra|kaye cal|bryan termulo|jessa|tj monterde|skusta clee|flow g|ex battalion|al james|o c dawgs|hev abi|shanti dope|abra|francis m|andrew e|death threat|blakdyak|mark bautista|kc concepcion|richard reynoso|chad borja|roselle nava|carol banawa|mitoy yonting|jovit|marcelito pomoy|angeline|jaya|frenchie dy|sheryn regis|nikki gil|ebe dancel|rico blanco|gab valenciano|vhong navarro|jeremiah|the dawn|the company|smokey mountain|music hero|letter day story|the itchyworms|sugarfree|calla lily|i belong to the zoo|unique salonga|clara benin|ben and ben|munimuni|zild|syd hartha|nobita|moira and jason|mrld|cean jr|amiel sol|arthur miguel|kenaniah|over october|jimmy bondoc|julie anne san jose|ely buendia|enchong dee|rob deniel|14k|missing filemon|chocolate factory|tanya markova|juan dela cruz band|sexbomb|m y m p|ella mae saison|rannie raymundo|psychedelic boyz|manang damo|jeff grecia|sarah g|zoe praise|eurika|boyfriends|retdem band|143|neneng plana villegas|irene flor rosal|agipo|indephums|isko macgui ing').split('|'));
+  function filTitle(t) {
+    const w = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z'-]+/g, ' ').split(' ').filter(Boolean);
+    let strong = 0, weak = 0;
+    for (const x0 of w) { const x = x0.replace(/^'+|'+$/g, ''), y = x.replace(/'.*$/, ''); if (CAT_STRONG.has(x) || CAT_STRONG.has(y)) strong++; else if (CAT_WEAK.has(x) || CAT_WEAK.has(y)) weak++; }
+    return strong >= 1 || weak >= 2;
+  }
+  const artistParts = (a) => {                                     // 'Gloc-9 feat. Flow G' is two artists; 'Ben&Ben' is one
+    const whole = fold(String(a || '').replace(/&/g, ' and '));
+    if (!whole) return [];
+    const parts = whole.split(/ (?:and|ft|feat|featuring|x|vs|with) /).map((x) => x.trim()).filter(Boolean);
+    return PINOY_ARTISTS.has(whole) || parts.length < 2 ? [whole] : [whole].concat(parts);
+  };
+  const POPULAR = "Ikaw|Yeng Constantino;Bakit Ngayon Ka Lang|Ogie Alcasid;Kahit Maputi Na Ang Buhok Ko|;Maging Sino Ka Man|Rey Valera;Anak|Freddie Aguilar;Pusong Bato|Jovit;Halik|Aegis;Basang-Basa Sa Ulan|Aegis;Luha|Aegis;Sinta|Aegis;Ikaw Ang Lahat Sa Akin|Regine;Forevermore|Side A;Narito Ako|Regine;Dadalhin|Regine;Pangako|Regine;Kastilyong Buhangin|Basil;Ang Huling El Bimbo|Eraserheads;Pare Ko|Eraserheads;Huwag Mo Nang Itanong|Eraserheads;Ligaya|Eraserheads;With A Smile|Eraserheads;Kisapmata|Rivermaya;214|Rivermaya;Hallelujah|Bamboo;Tatsulok|Bamboo;Noypi|Bamboo;Probinsyana|Bamboo;Tuloy Pa Rin|Neocolours;Kung Ako Na Lang Sana|Bituin;Paano|Gary Valenciano;Sana Maulit Muli|Gary Valenciano;Natutulog Ba Ang Diyos|Gary Valenciano;Tagpuan|Moira;Paubaya|Moira;Ikaw At Ako|Moira;Mundo|IV of Spades;Tadhana|Up Dharma Down;Kathang Isip|Ben;Maybe The Night|Ben;Araw-Araw|Ben;Leaves|Ben;Sa Susunod Na Habang Buhay|Ben;Torete|Moonstar88;Migraine|Moonstar88;Kung Wala Ka|Hale;Hawak Kamay|Yeng Constantino;Jopay|Mayonnaise;Bakit Pa|Jessa Zaragoza;Tukso|Eva Eugenio;Ako'y Isang Pinoy|Florante;Kapag Tumibok Ang Puso|Donna Cruz;Bakit Ba Ikaw|Michael Pangilinan;Nandito Ako|Ogie Alcasid;Kailan|MYMP;Pagdating Ng Panahon|Aiza;Ikaw Ang Aking Mahal|VST;Otso Otso|Bayani;Dati|Sam Concepcion;Mahika|Adie;Pasilyo|SunKissed;Dilaw|Maki;Raining In Manila|Lola Amour;Panalangin|APO;Batang-Bata Ka Pa|APO;Pumapatak Ang Ulan|APO;When I Met You|APO;Ewan|APO;Hindi Kita Malilimutan|Basil;Ngayon At Kailanman|Basil;Nais Ko|Basil;Iduyan Mo|Basil;Bituing Walang Ningning|Sharon;Sana'y Wala Nang Wakas|Sharon;Magbalik|Callalily;Beer|Itchyworms;Sundo|Imago;Your Love|Alamid;Upuan|Gloc;Simpleng Tao|Gloc;Till My Heartaches End|Ella May;Kahit Kailan|South Border;Rainbow|South Border;Love Of My Life|South Border;Please Be Careful With My Heart|Jose Mari Chan;Christmas In Our Hearts|Jose Mari Chan;Bakit Ako Mahihiya|;Hindi Na Nga|This Band;Kahit Ayaw Mo Na|This Band;Hindi Tayo Pwede|The Juans;Uhaw|Dilaw;Ere|Juan Karlos;Buwan|Juan Karlos;Pagsamo|Arthur Nery;Binibini|Zack Tabudlo;Imahe|Magnus Haven;Marilag|Dionela;Be My Lady|Martin Nievera;You Are My Song|Martin Nievera;Kahit Isang Saglit|Martin Nievera;Kung Kailangan Mo Ako|Rey Valera;Bakit Ba Ganyan|Dina Bonnevie;Sa Ugoy Ng Duyan|;Bulag Pipi At Bingi|Freddie Aguilar;Habang May Buhay|Afterimage;Next In Line|Afterimage;Ikaw Lamang|Silent Sanctuary;Mahal Na Mahal Kita|Aegis;Ang Pag-ibig Kong Ito|;Sila|SUD;Pangarap Lang Kita|Parokya;Harana|Parokya;Buloy|Parokya;Mr. Suave|Parokya;Sorry Na|Parokya;Bakit Labis Kitang Mahal|;Paalam Na|Rachel Alejandro;Mr. Kupido|Rachel Alejandro;Hanggang Ngayon|Kyla;Nosi Balasi|Sampaguita;Laklak|Teeth;Ikaw Lang Ang Mamahalin|;Before I Let You Go|Freestyle;Himig Ng Pag-ibig|Asin;Mamang Sorbetero|Celeste;Manila|Hotdog;Bongga Ka Day|Hotdog;Hanggang|Wency;Kailangan Kita|Piolo;Kay Tagal Kitang Hinintay|Sponge;Jeepney|Sponge;Isang Linggong Pag-ibig|Imelda Papin".split(';').map((x) => x.split('|'));
   const Book = {
-    sig: '', byNum: [], byTitle: [], byArtist: [], artists: [],
+    sig: '', byNum: [], byTitle: [], byArtist: [], artists: [], cat: new Map(), popular: [], catLists: {},
+    classify() {
+      const stats = new Map(), fil = new Map();
+      for (const s of this.byNum) {
+        const f = filTitle(s.title); fil.set(s, f);
+        for (const part of artistParts(s.artist)) { const r = stats.get(part) || { n: 0, f: 0 }; r.n++; if (f) r.f++; stats.set(part, r); }
+      }
+      const pinoyArtist = (part) => { if (PINOY_ARTISTS.has(part) || PINOY_LABEL.test(part)) return true; const r = stats.get(part); return !!r && r.f >= 1 && r.f / r.n >= 0.3; };
+      const intlArtist = (part) => { const r = stats.get(part); return !!r && r.n >= 5 && r.f / r.n < 0.1 && !PINOY_ARTISTS.has(part); };
+      this.cat = new Map();
+      for (const s of this.byNum) {
+        const parts = artistParts(s.artist), f = fil.get(s), whole = fold(s.artist);
+        let c;
+        if (s.kind === 'link' && !parts.length) c = f ? 'p' : 'o';
+        else if (!parts.length) c = f ? 'p' : 'o';
+        else if (OTHER_LABEL.test(whole)) c = f ? 'p' : 'o';
+        else if (parts.some(pinoyArtist)) c = 'p';
+        else if (f && !parts.every(intlArtist)) c = 'p';
+        else c = 'i';
+        this.cat.set(s, c);
+      }
+      // the popular list: each title once, the version by the artist named when there is one, else a Pinoy one
+      const byT = new Map();
+      for (const s of this.byNum) { const k = keyOf(s).t; const l = byT.get(k); if (l) l.push(s); else byT.set(k, [s]); }
+      const seen = new Set();
+      this.popular = [];
+      for (const [title, hint] of POPULAR) {
+        const c = byT.get(fold(title)); if (!c) continue;
+        const h = fold(hint);
+        const pick = (h && c.find((s) => keyOf(s).a.includes(h))) || (!h && (c.find((s) => this.cat.get(s) === 'p') || c[0])) || null;
+        if (pick && !seen.has(pick)) { seen.add(pick); this.popular.push(pick); }
+      }
+      this.catLists = {};
+    },
+    inCat(list, c) {
+      const key = c + ':' + (list === this.byTitle ? 't' : list === this.byArtist ? 'a' : 'n');
+      return this.catLists[key] || (this.catLists[key] = list.filter((s) => this.cat.get(s) === c));
+    },
     fresh() {
       const sig = S.songs.length + ':' + (S.rev || 0) + ':' + (S.songs[0] && S.songs[0].id) + ':' + (S.songs.length && S.songs[S.songs.length - 1].id);
       if (sig === this.sig) return;
@@ -778,6 +839,7 @@
       const m = new Map();
       for (const r of byA) { const k = r.k; if (!k.a) continue; const e = m.get(k.a); if (e) e.n++; else m.set(k.a, { key: k.a, name: r.s.artist.trim(), n: 1, l: k.al }); }
       this.artists = Array.from(m.values());
+      this.classify();
     },
     find(list, q) {
       const words = fold(q).split(' ').filter(Boolean);
@@ -800,12 +862,16 @@
       return out[0].concat(out[1], out[2], out[3], out[4]);
     },
   };
+  const CATS = { pinoy: 'p', intl: 'i', others: 'o' };
+  const listFilter = () => S.filter === 'all' || S.filter === 'fav' || !!CATS[S.filter];
   function listForBook() {
     Book.fresh();
     if (S.filter === 'history') return S.songs.filter((s) => s.lastSung).sort((a, b) => b.lastSung - a.lastSung).slice(0, 100);
     if (S.filter === 'list') { const pl = curPlaylist(); return pl ? pl.songIds.map((id) => S.songs.find((s) => s.id === id)).filter(Boolean) : []; }
     if (S.filter === 'artists') return S.artist ? Book.byTitle.filter((s) => keyOf(s).a === S.artist) : [];
+    if (S.filter === 'popular') return $('search').value.trim() ? Book.byNum : Book.popular;   // a search on Popular looks through every song
     let list = S.sort === 'title' ? Book.byTitle : S.sort === 'artist' ? Book.byArtist : Book.byNum;
+    if (CATS[S.filter]) list = Book.inCat(list, CATS[S.filter]);
     if (S.filter === 'fav') list = list.filter((s) => s.fav);
     if (S.letter && !$('search').value.trim()) list = list.filter((s) => (S.sort === 'artist' ? keyOf(s).al : keyOf(s).tl) === S.letter);
     return list;
@@ -820,14 +886,14 @@
       }
     }
     const searching = !!$('search').value.trim();
-    bar.hidden = S.filter === 'history' || S.filter === 'list' || (S.filter === 'artists' && !!S.artist);
+    bar.hidden = S.filter === 'history' || S.filter === 'list' || S.filter === 'popular' || (S.filter === 'artists' && !!S.artist);
     bar.classList.toggle('dim', searching);
     Array.from(bar.children).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.l === (S.letter || ''))));
   }
   function renderFilters() {
     Array.from($('chips').querySelectorAll('[data-f]')).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.f === S.filter)));
     $('sortBtn').textContent = S.sort === 'title' ? 'By title' : S.sort === 'artist' ? 'By artist' : 'By number';
-    $('sortBtn').hidden = S.filter === 'history' || S.filter === 'list' || S.filter === 'artists';
+    $('sortBtn').hidden = S.filter === 'history' || S.filter === 'list' || S.filter === 'artists' || S.filter === 'popular';
     renderAz();
     const bar = $('plBar'), pick = $('plPick'), pl = curPlaylist();
     bar.hidden = S.filter !== 'list';
@@ -881,11 +947,14 @@
       b.addEventListener('click', () => { S.artist = ''; $('search').value = ''; renderBook(); });
       back.append(b, el('span', '', S.artistName || '')); list.appendChild(back);
     }
+    if (S.filter === 'popular' && !S.pickedPopular) { Book.fresh(); if (!Book.popular.length) { S.filter = 'all'; renderFilters(); } }   // a songbook without these songs opens on All
     const base = listForBook(), found = q ? Book.find(base, q) : base;
-    const heads = !q && (S.filter === 'all' || S.filter === 'fav') && (S.sort === 'title' || S.sort === 'artist');
+    const heads = !q && listFilter() && (S.sort === 'title' || S.sort === 'artist');
+    if (S.filter === 'popular' && !q && found.length) list.appendChild(el('li', 'group', 'Most popular Filipino videoke songs'));
     let shown = 0, lastHead = null;
     $('bookInfo').textContent = q ? found.length.toLocaleString() + (found.length === 1 ? ' song matches' : ' songs match') + (found.length > BOOK_MAX ? '. Best matches first.' : '')
-      : S.filter === 'all' || S.filter === 'fav' ? found.length.toLocaleString() + (found.length === 1 ? ' song' : ' songs') + (S.letter ? ' under ' + S.letter : '')
+      : S.filter === 'popular' ? found.length + ' favourites from your songbook. Type to search every song.'
+      : listFilter() ? found.length.toLocaleString() + (found.length === 1 ? ' song' : ' songs') + (S.letter ? ' under ' + S.letter : '')
       : S.filter === 'artists' ? found.length.toLocaleString() + (found.length === 1 ? ' song by ' : ' songs by ') + (S.artistName || '') : '';
     for (const s of found) {
       shown++;
@@ -913,6 +982,7 @@
     empty.textContent = !S.songs.length ? 'Your songbook is empty. Choose Add songs to bring in your music.'
       : q ? 'No songs match. Try another word.'
       : S.filter === 'fav' ? 'No favorites yet. Press the heart on a song to keep it here.'
+      : S.filter === 'popular' ? 'None of the popular videoke songs is in your songbook yet. Try Pinoy or All.'
       : S.filter === 'history' ? 'Songs you sing show up here, newest first.'
       : S.filter === 'list' ? (curPlaylist() ? 'This playlist is empty. Add songs from the ⋯ menu on any song.' : 'Make a playlist, then add songs from the ⋯ menu on any song.')
       : 'No songs match. Try another word.';
@@ -1182,6 +1252,7 @@
     const b = e.target.closest('button'); if (!b) return;
     const l = b.dataset.l || '';
     S.letter = S.letter === l ? '' : l;
+    if (S.filter === 'popular' || S.filter === 'history' || S.filter === 'list') S.filter = 'all';   // a letter means the whole list
     if (S.letter && S.sort === 'num' && S.filter !== 'artists') { S.sort = 'title'; LS.set('sort', S.sort); }   // a letter means titles in A to Z order
     if ($('search').value) $('search').value = '';
     renderBook(); $('songList').parentElement.scrollTop = 0;
@@ -2438,7 +2509,7 @@
       c.on('data', (m) => { try { this.handle(c, m); } catch (e) {} });
       c.on('close', gone); c.on('error', () => { if (!c.open) gone(); });
     },
-    songsMsg() { return { t: 'songs', songs: S.songs.map((x) => [x.id, x.num, x.title.slice(0, 100), (x.artist || '').slice(0, 60), x.kind]) }; },
+    songsMsg() { Book.fresh(); const pop = new Map(Book.popular.map((x, i) => [x, i + 1])); return { t: 'songs', songs: S.songs.map((x) => [x.id, x.num, x.title.slice(0, 100), (x.artist || '').slice(0, 60), x.kind, Book.cat.get(x) || 'o', pop.get(x) || 0]) }; },
     sendSongs(c, msg) {                                           // a long songbook goes in pieces: one message has to stay small
       const enc = new TextEncoder();                                // the connection refuses a message over about 16 KB
       let part = [], size = 0, first = true;
@@ -2496,13 +2567,14 @@
         case 'vocal': toggleVocal(); break;
         case 'lyrics': nudgeLyrics(m.d > 0 ? 0.1 : -0.1); break;
         case 'find': {                                                // a remote on the relay searches here instead of holding the whole songbook
-          const q = String(m.q || '').trim().slice(0, 60), out = [];
+          const q = String(m.q || '').trim().slice(0, 60), out = [], cat = CATS[m.cat];
           Book.fresh();
-          for (const x of (q ? Book.find(Book.byTitle, q) : Book.byTitle)) {
+          const base = m.cat === 'popular' ? (q ? Book.byTitle : Book.popular) : cat ? Book.inCat(Book.byTitle, cat) : Book.byTitle;
+          for (const x of (q ? Book.find(base, q) : base)) {
             out.push([x.id, x.num, x.title.slice(0, 80), (x.artist || '').slice(0, 40), x.kind]);
             if (out.length >= 50) break;
           }
-          try { c.send({ t: 'found', q: String(m.q || ''), n: S.songs.length, songs: out }); } catch (e) {}
+          try { c.send({ t: 'found', q: String(m.q || ''), cat: String(m.cat || ''), n: cat ? Book.inCat(Book.byTitle, cat).length : S.songs.length, songs: out }); } catch (e) {}
           return;
         }
         case 'ytfind': {                                              // the phone asks; the screen searches with its own key
@@ -2609,7 +2681,7 @@
   $('chips').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'sortBtn') { S.sort = S.sort === 'num' ? 'title' : S.sort === 'title' ? 'artist' : 'num'; LS.set('sort', S.sort); if (S.sort === 'num') S.letter = ''; }
-    else { S.filter = b.dataset.f; S.artist = ''; }
+    else { S.filter = b.dataset.f; S.artist = ''; if (S.filter === 'popular') S.pickedPopular = true; }
     renderBook();
   });
   function openName(song) {

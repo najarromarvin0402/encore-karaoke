@@ -1,13 +1,13 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 28;
+  const BUILD = 29;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
   const clean = (t) => String(t || '').toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 8);
 
-  const R = { peer: null, conn: null, code: '', songs: [], state: null, wanted: false, retry: null, tries: 0, everOpen: false };
+  const R = { cat: 'popular', peer: null, conn: null, code: '', songs: [], state: null, wanted: false, retry: null, tries: 0, everOpen: false };
 
   let noteTimer = null;
   function note(text, bad) {
@@ -98,7 +98,8 @@
     $('lost').hidden = true; $('via').hidden = false; $('go').disabled = false; $('joinErr').textContent = '';
     show(true); refresh();
   }
-  function refresh() { Relay.say({ c: 'hi' }); Relay.say({ c: 'find', q: $('search').value.trim() }); }
+  function refresh() { Relay.say({ c: 'hi' }); askFind(); }
+  function askFind() { Relay.say({ c: 'find', q: $('search').value.trim(), cat: R.cat }); }
   function relayLost() { $('lost').hidden = false; $('lost').textContent = 'Connection lost. Trying again…'; }
   setInterval(() => {                                                      // on the relay: stay known to the screen, and notice when it goes quiet
     if (R.mode !== 'relay' || !R.wanted) return;
@@ -198,14 +199,14 @@
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') { const tok = store.get('admin'); if (tok) setTimeout(() => send({ c: 'admin', token: tok }, true), 50); R.screenBuild = m.build || 0; if (R.screenBuild < BUILD) note('The karaoke screen is running an older version. Close and reopen the app on the screen.', true); else if (R.screenBuild > BUILD) note('This remote page is out of date. Reload it.', true); return; }
     if (m.t === 'songs' && Array.isArray(m.songs)) {                    // a long songbook arrives in pieces
-      const part = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] }));
+      const part = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4], cat: s[5] || '', pop: +s[6] || 0 }));
       if (m.first !== false) R.incoming = [];
       R.incoming = (R.incoming || []).concat(part);
       if (m.last !== false) { R.songs = R.incoming; R.incoming = []; renderSongs(); }
     }
     else if (m.t === 'found' && Array.isArray(m.songs)) {                 // on the relay the screen does the searching
-      if (String(m.q || '') !== $('search').value.trim()) return;         // an answer to something typed earlier
-      R.songs = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] })); R.total = +m.n || 0; renderSongs();
+      if (String(m.q || '') !== $('search').value.trim() || (m.cat && m.cat !== R.cat)) return;         // an answer to something typed earlier
+      R.songs = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4], cat: s[5] || '', pop: +s[6] || 0 })); R.total = +m.n || 0; renderSongs();
     }
     else if (m.t === 'state') { R.state = m; renderState(); }
     else if (m.t === 'yt' && Array.isArray(m.items)) { R.yt = m.items.slice(0, 15); renderYt(); }
@@ -256,8 +257,13 @@
   function renderSongs() {
     const q = $('search').value.trim().toLowerCase(), list = $('songs'), words = fold(q).split(' ').filter(Boolean);
     list.textContent = '';
-    let shown = 0;
-    for (const s of R.songs) {
+    let shown = 0, songs = R.songs;
+    const CAT = { pinoy: 'p', intl: 'i', others: 'o' }[R.cat];
+    if (!R.lite && R.cat === 'popular' && !words.length) songs = R.songs.filter((s) => s.pop).sort((a, b) => a.pop - b.pop);
+    else if (!R.lite && CAT) songs = R.songs.filter((s) => s.cat === CAT);
+    Array.from($('cats').children).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === R.cat)));
+    if (R.cat === 'popular' && !words.length && songs.length) list.appendChild(el('li', 'empty', 'Most popular Filipino videoke songs'));
+    for (const s of songs) {
       if (!R.lite && words.length) { const k = keyOf(s); if (!words.every((w) => k.includes(w))) continue; }
       if (++shown > 300) break;
       const li = el('li', 'row');
@@ -279,13 +285,18 @@
     empty.textContent = (R.lite ? typed || R.total : R.songs.length) ? 'No songs match. Try another word.' : 'The songbook on the screen is empty.';
   }
 
+  $('cats').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    R.cat = b.dataset.c; $('songs').scrollTop = 0; window.scrollTo(0, 0);
+    if (R.lite) askFind(); renderSongs();
+  });
   $('go').addEventListener('click', () => connect($('code').value));
   $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') connect($('code').value); });
   $('code').addEventListener('input', (e) => { const c = clean(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; });
   let findTimer = null;
   $('search').addEventListener('input', () => {
     if (!R.lite) { clearTimeout(findTimer); findTimer = setTimeout(renderSongs, R.songs.length > 3000 ? 140 : 30); return; }
-    clearTimeout(findTimer); findTimer = setTimeout(() => Relay.say({ c: 'find', q: $('search').value.trim() }), 350);
+    clearTimeout(findTimer); findTimer = setTimeout(askFind, 350);
   });
   $('bToggle').addEventListener('click', () => send({ c: 'toggle' }));
   $('bNext').addEventListener('click', () => send({ c: 'next' }));
