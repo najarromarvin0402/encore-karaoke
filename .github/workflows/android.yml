@@ -82,7 +82,7 @@ jobs:
           NOTES="Install this file on an Android TV, phone or tablet. Build 1.0.${{ github.run_number }}."
           if gh release view tv-latest >/dev/null 2>&1; then
             gh release upload tv-latest encore-karaoke-tv.apk --clobber
-            gh release edit tv-latest --notes "$NOTES"
+            gh release edit tv-latest --title "MJN KaraOK for Android TV" --notes "$NOTES"
           else
             gh release create tv-latest encore-karaoke-tv.apk --title "MJN KaraOK for Android TV" --notes "$NOTES" --latest
           fi
