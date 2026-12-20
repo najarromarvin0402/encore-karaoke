@@ -24,33 +24,45 @@
     open();
   }
   function open() {
-    clearTimeout(R.retry);
+    clearTimeout(R.retry); clearTimeout(R.relink);
     if (!window.Peer) { fail('The remote could not load. Check the internet connection and reload.'); return; }
-    if (R.peer) { try { R.peer.destroy(); } catch (e) {} }
+    const gen = R.gen = (R.gen || 0) + 1;                                // events from an earlier attempt are ignored
+    const live = () => gen === R.gen;
+    const old = R.peer; R.peer = null; R.conn = null;
+    if (old) { try { old.destroy(); } catch (e) {} }
     const peer = R.peer = new window.Peer(Object.assign({ debug: 0 }, window.ENCORE_PEER || {}));
+    // The link to the screen is direct. The connection service is only needed to find it, so losing the service
+    // while the link is up is no reason to drop the link: quietly sign in again instead.
+    const relink = () => { clearTimeout(R.relink); R.relink = setTimeout(() => { if (live() && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} } }, 4000); };
+    let conn = null;
+    const linked = () => !!(conn && conn.open);
     peer.on('open', () => {
-      const conn = R.conn = peer.connect('encore-kara-' + R.code.toLowerCase(), { reliable: true, serialization: 'json' });
-      const giveUp = setTimeout(() => { if (!conn.open) again('The screen did not answer.'); }, 12000);
+      if (!live() || conn) return;                                       // signing in again later does not start a second link
+      conn = R.conn = peer.connect('encore-kara-' + R.code.toLowerCase(), { reliable: true, serialization: 'json' });
+      const giveUp = setTimeout(() => { if (live() && !conn.open) again('The screen did not answer.'); }, 15000);
       conn.on('open', () => {
-        clearTimeout(giveUp);
+        if (!live()) return;
+        clearTimeout(giveUp); clearTimeout(R.retry);
         R.tries = 0; R.everOpen = true;
         store.set('code', R.code);
         if (location.hash.slice(1) !== R.code) { try { history.replaceState(null, '', '#' + R.code); } catch (e) {} }
         $('lost').hidden = true; $('go').disabled = false; $('joinErr').textContent = '';
         show(true);
       });
-      conn.on('data', onData);
-      conn.on('close', () => again('The connection closed.'));
-      conn.on('error', () => again('The connection failed.'));
+      conn.on('data', (m) => { if (live()) onData(m); });
+      conn.on('close', () => { if (live()) { clearTimeout(giveUp); again('The connection closed.'); } });
+      conn.on('error', () => { if (live() && !conn.open) { clearTimeout(giveUp); again('The connection failed.'); } });
     });
     peer.on('error', (e) => {
+      if (!live()) return;
       if (e && e.type === 'peer-unavailable') {
         const why = 'No karaoke screen is using this code right now. Check the code, and that Phone remote is on.';
         if (R.everOpen && R.tries < 20) again(why); else fail(why);       // a wrong code should say so at once; a screen that left, after about two minutes
       }
+      else if (linked()) relink();
       else again('Could not reach the connection service. Check the internet.');
     });
-    peer.on('disconnected', () => { if (R.wanted && !(R.conn && R.conn.open)) again('The connection dropped.'); });
+    peer.on('disconnected', () => { if (!live() || !R.wanted) return; if (linked()) relink(); else again('The connection dropped.'); });
   }
   function again(why) {
     if (!R.wanted) return;
@@ -61,7 +73,7 @@
     R.retry = setTimeout(open, Math.min(8000, 1500 * R.tries));
   }
   function fail(why) {
-    R.wanted = false; clearTimeout(R.retry);
+    R.wanted = false; clearTimeout(R.retry); clearTimeout(R.relink); R.gen = (R.gen || 0) + 1;
     if (R.peer) { try { R.peer.destroy(); } catch (e) {} R.peer = null; }
     R.conn = null;
     show(false);
@@ -184,5 +196,11 @@
     const c = clean(location.hash.slice(1));
     if (c.length === 8 && c !== R.code) { $('code').value = c.slice(0, 4) + '-' + c.slice(4); connect(c); }
   });
+  const wake = () => {                                                   // back from another app or a locked screen: link up again at once
+    if (document.visibilityState !== 'visible' || !R.wanted || (R.conn && R.conn.open)) return;
+    R.tries = 0; open();
+  };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
   window.EncoreRemote = R;
 })();

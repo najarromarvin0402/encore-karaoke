@@ -1643,28 +1643,33 @@
       if (!/^[A-Z2-9]{8}$/.test(this.code)) this.newCode();
       this.status = 'connecting'; renderRemote();
       const peer = this.peer = new window.Peer('encore-kara-' + this.code.toLowerCase(), Object.assign({ debug: 0 }, window.ENCORE_PEER || {}));
-      peer.on('open', () => { this.status = 'ready'; renderRemote(); });
+      peer.on('open', () => { this.status = 'ready'; this.wasReady = true; renderRemote(); });
       peer.on('connection', (c) => this.accept(c));
       peer.on('disconnected', () => {
         if (this.peer !== peer) return;
-        this.status = 'connecting'; renderRemote();
-        clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer && !peer.destroyed) try { peer.reconnect(); } catch (e) {} }, 3000);
+        this.status = this.conns.size ? 'ready' : 'connecting'; renderRemote();
+        clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer && !peer.destroyed && peer.disconnected) try { peer.reconnect(); } catch (e) {} }, 3000);
       });
       peer.on('error', (e) => {
         if (this.peer !== peer) return;
         const type = e && e.type;
-        if (type === 'unavailable-id') { this.status = 'taken'; this.stop(true); renderRemote(); return; }
         if (type === 'peer-unavailable') return;                 // a phone's own problem, not ours
-        this.status = 'offline'; renderRemote();
-        if (peer.destroyed || type === 'server-error' || type === 'socket-error' || type === 'socket-closed' || type === 'network') {
-          clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer) { this.stop(true); this.start(); } }, 8000);
-        }
+        // Phones talk to this screen directly. Losing the connection service only stops new phones from joining,
+        // so phones already linked are left alone while the screen signs in again.
+        if (type === 'unavailable-id' && !this.conns.size && !this.wasReady) { this.status = 'taken'; this.stop(true); renderRemote(); return; }
+        this.status = this.conns.size ? 'ready' : 'offline'; renderRemote();
+        clearTimeout(this.retry);
+        this.retry = setTimeout(() => {
+          if (this.peer !== peer) return;
+          if (!peer.destroyed) { if (peer.disconnected) { try { peer.reconnect(); } catch (err) {} } return; }
+          this.stop(true); this.start();                         // the service gave up on us for good: start over (linked phones are gone by now anyway)
+        }, type === 'unavailable-id' ? 15000 : 5000);
       });
       clearInterval(this.timer); this.timer = setInterval(() => this.push(), 700);
     },
     stop(keepStatus) {
       clearInterval(this.timer); clearTimeout(this.retry);
-      const p = this.peer; this.peer = null;
+      const p = this.peer; this.peer = null; this.wasReady = false;
       for (const c of this.conns) { try { c.close(); } catch (e) {} }
       this.conns.clear();
       if (p) { try { p.destroy(); } catch (e) {} }
@@ -1679,7 +1684,7 @@
         renderRemote();
       });
       c.on('data', (m) => { try { this.handle(c, m); } catch (e) {} });
-      c.on('close', gone); c.on('error', gone);
+      c.on('close', gone); c.on('error', () => { if (!c.open) gone(); });
     },
     songsMsg() { return { t: 'songs', songs: S.songs.map((x) => [x.id, x.num, x.title.slice(0, 100), (x.artist || '').slice(0, 60), x.kind]) }; },
     sendSongs(c, msg) {                                           // a long songbook goes in pieces: one message has to stay small
