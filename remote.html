@@ -93,6 +93,7 @@ button{cursor:pointer}
 
 <header class="top" id="top" hidden>
   <div class="lost" id="lost" hidden>Connection lost. Trying again…</div>
+  <div class="cap" id="via" hidden>Connected through the internet relay</div>
   <div class="now"><b id="nowTitle">Nothing playing</b><span id="nowSub"></span></div>
   <div class="ctl">
     <button class="btn" id="bRestart" type="button">Restart</button>
@@ -149,6 +150,7 @@ button{cursor:pointer}
 <div class="note" id="note" role="status" hidden></div>
 
 <script src="vendor/peerjs.min.js"></script>
+<script src="relay.js"></script>
 <script src="remote.js"></script>
 </body>
 </html>

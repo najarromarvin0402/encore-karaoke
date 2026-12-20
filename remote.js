@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 18;
+  const BUILD = 19;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -15,13 +15,105 @@
     clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, 3200);
   }
   function show(connected) { $('join').hidden = connected; $('top').hidden = !connected; $('pane').hidden = !connected; }
-  const send = (m) => { if (R.conn && R.conn.open) { try { R.conn.send(m); return true; } catch (e) {} } note('Not connected to the screen right now.', true); return false; };
+  const send = (m) => {
+    if (R.mode === 'relay') { if (Relay.ready && Relay.line && Relay.line.ready) { Relay.say(m); return true; } }
+    else if (R.conn && R.conn.open) { try { R.conn.send(m); return true; } catch (e) {} }
+    note('Not connected to the screen right now.', true); return false;
+  };
+
+  /* The relay route. A direct line to the screen is tried first; when it cannot form, the same messages go through a
+     public message service instead, encrypted with a key made from the code. */
+  const Relay = {
+    id: Math.random().toString(36).slice(2, 12) + Date.now().toString(36).slice(-4), line: null, lock: null, ready: false, token: null, heard: 0,
+    async join() {
+      this.leave();
+      if (!window.EncoreRelay || !window.EncoreRelay.ok) return;
+      const my = this.token = {};
+      let lk; try { lk = await window.EncoreRelay.lock(R.code); } catch (e) { return; }
+      if (this.token !== my) return;
+      this.lock = lk; this.dial(my, 0);
+    },
+    dial(my, n) {
+      if (this.token !== my) return;
+      const urls = window.EncoreRelay.urls();
+      let knocks = 0, timer = null;
+      const line = this.line = new window.EncoreRelay.Line(urls[n % urls.length], {
+        open: (l) => {
+          l.sub(this.lock.topic + '/dn/' + this.id);
+          const knock = () => {                                              // say hello until the screen answers; no answer means try the next service
+            if (this.token !== my || this.line !== l || this.ready) return;
+            if (knocks++ >= 3) { l.close(); return; }
+            this.say({ c: 'hi' }); timer = setTimeout(knock, 2200);
+          };
+          timer = setTimeout(knock, 350);
+        },
+        msg: async (topic, bytes) => {
+          const m = await this.lock.open(bytes);
+          if (!m || this.token !== my) return;
+          this.heard = Date.now();
+          if (m.t === 'hello' && !this.ready) { this.ready = true; relayReady(); }
+          if (R.mode === 'relay') onData(m);
+        },
+        close: (l) => {
+          clearTimeout(timer);
+          if (this.token !== my || this.line !== l) return;
+          const was = this.ready; this.ready = false;
+          if (R.mode === 'relay') relayLost();
+          setTimeout(() => this.dial(my, was ? n : n + 1), was ? 1500 : 500);
+        },
+      });
+    },
+    async say(m, last) {
+      const l = this.line, lk = this.lock;
+      if (!l || !l.ready || !lk) return;
+      const bytes = await lk.seal({ id: this.id, m });
+      if (last || this.line === l) l.pub(lk.topic + '/up', bytes);
+    },
+    leave() {
+      const l = this.line;
+      if (l && l.ready && this.ready) this.say({ c: 'bye' }, true);
+      this.token = null; this.line = null; this.ready = false; this.lock = null;
+      if (l) setTimeout(() => l.close(), 200);
+    },
+  };
+  function relayReady() {                                                  // the screen answered on the relay
+    clearTimeout(R.pendingFail);
+    if (R.mode === 'relay') { $('lost').hidden = true; refresh(); return; }
+    if (R.mode === 'direct') { Relay.leave(); return; }
+    const wait = R.directFailed ? 0 : Math.max(0, 4000 - (Date.now() - R.startAt));   // give the direct line a few seconds first
+    clearTimeout(R.relayTimer);
+    R.relayTimer = setTimeout(() => { if (R.wanted && R.mode !== 'direct' && Relay.ready) useRelay(); }, wait);
+  }
+  function useRelay() {
+    R.mode = 'relay'; R.lite = true;
+    clearTimeout(R.retry); clearTimeout(R.relink); clearTimeout(R.pendingFail);
+    R.gen = (R.gen || 0) + 1;                                              // drop the direct attempt
+    const old = R.peer; R.peer = null; R.conn = null;
+    if (old) { try { old.destroy(); } catch (e) {} }
+    R.tries = 0; R.everOpen = true;
+    store.set('code', R.code);
+    if (location.hash.slice(1) !== R.code) { try { history.replaceState(null, '', location.pathname + location.search + '#' + R.code); } catch (e) {} }
+    $('lost').hidden = true; $('via').hidden = false; $('go').disabled = false; $('joinErr').textContent = '';
+    show(true); refresh();
+  }
+  function refresh() { Relay.say({ c: 'hi' }); Relay.say({ c: 'find', q: $('search').value.trim() }); }
+  function relayLost() { $('lost').hidden = false; $('lost').textContent = 'Connection lost. Trying again…'; }
+  setInterval(() => {                                                      // on the relay: stay known to the screen, and notice when it goes quiet
+    if (R.mode !== 'relay' || !R.wanted) return;
+    if (Relay.ready) Relay.say({ c: 'ping' });
+    if (Date.now() - Relay.heard > 55000) { relayLost(); Relay.join(); }
+  }, 25000);
+
 
   function connect(code) {
     R.code = clean(code);
     if (R.code.length !== 8) { $('joinErr').textContent = 'The code has eight letters and numbers.'; return; }
     R.wanted = true; R.tries = 0; R.everOpen = false;
+    R.mode = null; R.lite = false; R.startAt = Date.now(); R.directFailed = false; $('via').hidden = true;
+    clearTimeout(R.pendingFail); clearTimeout(R.relayTimer);
     $('joinErr').textContent = 'Reaching the connection service…'; $('go').disabled = true;
+    Relay.join();
+    if (/[?&]relay=1/.test(location.search)) { R.directFailed = true; $('joinErr').textContent = 'Looking for the screen through the relay…'; R.pendingFail = setTimeout(() => { if (R.mode !== 'relay') fail('The screen did not answer through the relay. Check the code, and that Phone remote is on.'); }, 20000); return; }
     open();
   }
   function open() {
@@ -50,7 +142,8 @@
       }, 15000);
       conn.on('open', () => {
         if (!live()) return;
-        clearTimeout(giveUp); clearTimeout(R.retry);
+        clearTimeout(giveUp); clearTimeout(R.retry); clearTimeout(R.relayTimer); clearTimeout(R.pendingFail);
+        R.mode = 'direct'; R.lite = false; $('via').hidden = true; Relay.leave();
         R.tries = 0; R.everOpen = true;
         store.set('code', R.code);
         if (location.hash.slice(1) !== R.code) { try { history.replaceState(null, '', '#' + R.code); } catch (e) {} }
@@ -65,7 +158,12 @@
       if (!live()) return;
       if (e && e.type === 'peer-unavailable') {
         const why = 'No karaoke screen is using this code right now. Check the code, and that Phone remote is on.';
-        if (R.everOpen && R.tries < 20) again(why); else fail(why);       // a wrong code should say so at once; a screen that left, after about two minutes
+        R.directFailed = true;
+        if (Relay.ready) { useRelay(); return; }
+        if (R.everOpen && R.tries < 20) { again(why); return; }             // a screen that left: keep trying for about two minutes
+        const left = 7000 - (Date.now() - R.startAt);                       // a wrong code: say so, once the relay has had its chance too
+        if (Relay.token && left > 0) { clearTimeout(R.pendingFail); R.pendingFail = setTimeout(() => { if (R.wanted && R.mode !== 'relay' && R.mode !== 'direct') { if (Relay.ready) useRelay(); else fail(why); } }, left); }
+        else fail(why);
       }
       else if (linked()) relink();
       else again('Could not reach the connection service' + (e && e.type ? ' (' + e.type + ')' : '') + '. Check the internet on this device.');
@@ -73,7 +171,10 @@
     peer.on('disconnected', () => { if (!live() || !R.wanted) return; if (linked()) relink(); else again('The connection dropped.'); });
   }
   function again(why) {
-    if (!R.wanted) return;
+    if (!R.wanted || R.mode === 'relay') return;
+    R.directFailed = true;
+    if (R.mode === 'direct') { R.mode = null; R.startAt = Date.now(); Relay.join(); }   // the direct line dropped: the relay may take over
+    if (Relay.ready) { useRelay(); return; }
     clearTimeout(R.retry);
     R.tries++;
     if (!R.everOpen && R.tries >= 3) { fail(why); return; }               // never got through: back to the code box
@@ -83,7 +184,8 @@
     R.retry = setTimeout(open, Math.min(8000, 1500 * R.tries));
   }
   function fail(why) {
-    R.wanted = false; clearTimeout(R.retry); clearTimeout(R.relink); R.gen = (R.gen || 0) + 1;
+    R.wanted = false; clearTimeout(R.retry); clearTimeout(R.relink); clearTimeout(R.pendingFail); clearTimeout(R.relayTimer); R.gen = (R.gen || 0) + 1;
+    Relay.leave(); R.mode = null; R.lite = false; $('via').hidden = true;
     if (R.peer) { try { R.peer.destroy(); } catch (e) {} R.peer = null; }
     R.conn = null;
     show(false);
@@ -98,6 +200,10 @@
       if (m.first !== false) R.incoming = [];
       R.incoming = (R.incoming || []).concat(part);
       if (m.last !== false) { R.songs = R.incoming; R.incoming = []; renderSongs(); }
+    }
+    else if (m.t === 'found' && Array.isArray(m.songs)) {                 // on the relay the screen does the searching
+      if (String(m.q || '') !== $('search').value.trim()) return;         // an answer to something typed earlier
+      R.songs = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] })); R.total = +m.n || 0; renderSongs();
     }
     else if (m.t === 'state') { R.state = m; renderState(); }
     else if (m.t === 'yt' && Array.isArray(m.items)) { R.yt = m.items.slice(0, 15); renderSongs(); }
@@ -137,7 +243,7 @@
     list.textContent = '';
     let shown = 0;
     for (const s of R.songs) {
-      if (q && !(s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || s.num.includes(q))) continue;
+      if (!R.lite && q && !(s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || s.num.includes(q))) continue;
       if (++shown > 300) break;
       const li = el('li', 'row');
       const t = el('div'); t.append(el('b', '', s.title), el('small', '', s.artist || (s.kind === 'link' ? 'YouTube' : '')));
@@ -146,6 +252,7 @@
       li.append(el('span', 'n', s.num), t, r);
       list.appendChild(li);
     }
+    if (R.lite && R.total > shown) list.appendChild(el('li', 'empty', 'Showing ' + shown + ' of ' + R.total.toLocaleString() + ' songs. Type more of the title to find the rest.'));
     const typed = $('search').value.trim();
     if (typed.length >= 3 && !/^\d+$/.test(typed)) {                     // not in the songbook? look on YouTube
       const li = el('li', 'row yt'), b = el('button', 'btn', 'Find “' + typed.slice(0, 40) + '” karaoke on YouTube'); b.type = 'button';
@@ -166,13 +273,17 @@
     }
     const empty = $('songsEmpty');
     empty.hidden = shown > 0 || typed.length >= 3;
-    empty.textContent = R.songs.length ? 'No songs match. Try another word.' : 'The songbook on the screen is empty.';
+    empty.textContent = (R.lite ? typed || R.total : R.songs.length) ? 'No songs match. Try another word.' : 'The songbook on the screen is empty.';
   }
 
   $('go').addEventListener('click', () => connect($('code').value));
   $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') connect($('code').value); });
   $('code').addEventListener('input', (e) => { const c = clean(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; });
-  $('search').addEventListener('input', renderSongs);
+  let findTimer = null;
+  $('search').addEventListener('input', () => {
+    if (!R.lite) { renderSongs(); return; }
+    clearTimeout(findTimer); findTimer = setTimeout(() => Relay.say({ c: 'find', q: $('search').value.trim() }), 350);
+  });
   $('bToggle').addEventListener('click', () => send({ c: 'toggle' }));
   $('bNext').addEventListener('click', () => send({ c: 'next' }));
   $('bRestart').addEventListener('click', () => send({ c: 'restart' }));
@@ -228,7 +339,8 @@
   });
   const wake = () => {                                                   // back from another app or a locked screen: link up again at once
     if (document.visibilityState !== 'visible' || !R.wanted || (R.conn && R.conn.open)) return;
-    R.tries = 0; open();
+    if (R.mode === 'relay') { if (!Relay.line || !Relay.line.ready) { relayLost(); Relay.join(); } else refresh(); return; }
+    R.tries = 0; R.startAt = Date.now(); if (!Relay.token) Relay.join(); open();
   };
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('online', wake);

@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 18;                                                  // shown in Settings, and told to remotes
+  const BUILD = 19;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1694,6 +1694,65 @@
   }
 
   /* ---------- phone remote: phones connect straight to this screen and send it commands ---------- */
+  /* ---------- the relay route: for remotes that cannot open a direct line to this screen ---------- */
+  const RelayHost = {
+    lines: [], clients: new Map(), lock: null, code: '', token: null, timer: null,
+    async start(code) {
+      this.stop();
+      if (!window.EncoreRelay || !window.EncoreRelay.ok) return;
+      const my = this.token = {}; this.code = code;
+      let lk; try { lk = await window.EncoreRelay.lock(code); } catch (e) { return; }
+      if (this.token !== my) return;
+      this.lock = lk;
+      for (const url of window.EncoreRelay.urls()) this.dial(url, my);       // listen on every service, so a remote can use whichever it reaches
+      this.timer = setInterval(() => this.tick(), 10000);
+    },
+    dial(url, my) {
+      if (this.token !== my) return;
+      const line = new window.EncoreRelay.Line(url, {
+        open: (l) => { l.sub(this.lock.topic + '/up'); },
+        msg: (topic, bytes, l) => { this.hear(bytes, l, my); },
+        close: (l) => { this.lines = this.lines.filter((x) => x !== l); if (this.token === my) setTimeout(() => this.dial(url, my), 15000); },
+      });
+      this.lines.push(line);
+    },
+    async hear(bytes, line, my) {
+      if (this.token !== my || !this.lock) return;
+      const env = await this.lock.open(bytes);
+      if (this.token !== my || !env || typeof env.id !== 'string' || !/^[a-z0-9]{6,20}$/.test(env.id) || !env.m || typeof env.m !== 'object') return;
+      let c = this.clients.get(env.id);
+      if (!c) {
+        if (this.clients.size >= 10) return;
+        c = { id: env.id, open: true, lite: true, line, last: 0, beat: 0, close() {}, send: (obj) => { this.say(c, obj); } };
+        this.clients.set(env.id, c); Remote.conns.add(c); renderRemote();
+      }
+      c.line = line; c.last = Date.now();
+      const m = env.m;
+      if (m.c === 'hi') { c.send({ t: 'hello', v: 1, build: BUILD, relay: true }); c.send(Remote.stateMsg()); c.beat = Date.now(); }
+      else if (m.c === 'bye') this.drop(c);
+      else if (m.c !== 'ping') { try { Remote.handle(c, m); } catch (e) {} }
+    },
+    async say(c, obj) {
+      const lk = this.lock;
+      if (!lk || !c.open) return;
+      const bytes = await lk.seal(obj);
+      if (this.lock === lk && c.line && c.line.ready) c.line.pub(lk.topic + '/dn/' + c.id, bytes);
+    },
+    drop(c) { c.open = false; this.clients.delete(c.id); Remote.conns.delete(c); renderRemote(); },
+    tick() {                                                          // forget remotes that went quiet; tell the others we are still here
+      const now = Date.now();
+      for (const c of Array.from(this.clients.values())) {
+        if (now - c.last > 75000) this.drop(c);
+        else if (now - c.beat > 20000) { c.beat = now; c.send(Remote.stateMsg()); }
+      }
+    },
+    stop() {
+      this.token = null; this.code = ''; clearInterval(this.timer);
+      for (const c of Array.from(this.clients.values())) this.drop(c);
+      for (const l of this.lines.slice()) l.close();
+      this.lines = []; this.lock = null;
+    },
+  };
   const Remote = {
     peer: null, conns: new Set(), status: 'off', code: LS.get('remoteCode', ''), lastState: '', lastSongs: '', timer: null, retry: null,
     newCode() {
@@ -1709,6 +1768,7 @@
       if (!window.Peer) { this.status = 'missing'; renderRemote(); return; }
       if (!/^[A-Z2-9]{8}$/.test(this.code)) this.newCode();
       this.status = 'connecting'; renderRemote();
+      if (RelayHost.code !== this.code) RelayHost.start(this.code);
       const peer = this.peer = new window.Peer('encore-kara-' + this.code.toLowerCase(), Object.assign({ debug: 0 }, window.ENCORE_PEER || {}));
       peer.on('open', () => { this.status = 'ready'; this.wasReady = true; this.takenTries = 0; renderRemote(); });
       peer.on('connection', (c) => this.accept(c));
@@ -1763,8 +1823,8 @@
     stop(keepStatus) {
       clearInterval(this.timer); clearInterval(this.watch); clearTimeout(this.retry);
       const p = this.peer; this.peer = null; this.wasReady = false; this.takenWait = false;
-      for (const c of this.conns) { try { c.close(); } catch (e) {} }
-      this.conns.clear();
+      for (const c of Array.from(this.conns)) { if (c.lite && keepStatus) continue; try { c.close(); } catch (e) {} this.conns.delete(c); }   // remotes on the relay stay while the direct side restarts
+      if (!keepStatus) RelayHost.stop();
       if (p) { try { p.destroy(); } catch (e) {} }
       if (!keepStatus) this.status = 'off';
     },
@@ -1804,7 +1864,7 @@
       const songs = a !== this.lastSongs ? this.songsMsg() : null;
       for (const c of this.conns) {
         if (!c.open) continue;
-        try { if (songs) this.sendSongs(c, songs); if (b !== this.lastState) c.send(state); } catch (e) {}
+        try { if (songs && !c.lite) this.sendSongs(c, songs); if (b !== this.lastState) { c.send(state); c.beat = Date.now(); } } catch (e) {}
       }
       this.lastSongs = a; this.lastState = b;
     },
@@ -1825,6 +1885,16 @@
         case 'top': { const i = S.queue.findIndex((q) => q.qid === m.qid); if (i > 0) { S.queue.unshift(S.queue.splice(i, 1)[0]); renderAll(); } break; }
         case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
         case 'msg': showGuestMsg(m.text); break;
+        case 'find': {                                                // a remote on the relay searches here instead of holding the whole songbook
+          const q = String(m.q || '').trim().toLowerCase().slice(0, 60), out = [];
+          for (const x of S.songs) {
+            if (q && !(x.title.toLowerCase().includes(q) || (x.artist || '').toLowerCase().includes(q) || x.num.includes(q))) continue;
+            out.push([x.id, x.num, x.title.slice(0, 80), (x.artist || '').slice(0, 40), x.kind]);
+            if (out.length >= 50) break;
+          }
+          try { c.send({ t: 'found', q: String(m.q || ''), n: S.songs.length, songs: out }); } catch (e) {}
+          return;
+        }
         case 'ytfind': {                                              // the phone asks; the screen searches with its own key
           if (Date.now() - (c.ytAt || 0) < 1500) { reply('One search at a time. Try again in a moment.', false); break; }
           c.ytAt = Date.now();
@@ -1915,7 +1985,7 @@
     if (P.remote == null) { setPref('remote', true); Remote.start(); }       // the first visit turns it on
     openDialog('dlgRemote'); renderRemote();
   });
-  $('remNew').addEventListener('click', () => { Remote.stop(); Remote.newCode(); Remote.start(); renderRemote(); });
+  $('remNew').addEventListener('click', () => { Remote.stop(); Remote.newCode(); Remote.start(); renderRemote(); });   // stop() also leaves the relay, start() joins it under the new code
 
   /* ---------- songbook filters and playlists ---------- */
   $('chips').addEventListener('click', (e) => {

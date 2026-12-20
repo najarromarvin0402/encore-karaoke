@@ -66,6 +66,7 @@ Google gives each project a daily allowance of searches. When it runs out, searc
 
 - Instrument sounds: GeneralUser GS by S. Christian Collins (`LICENSE-GeneralUserGS.txt`).
 - MIDI playback: SpessaSynth by Spessasus, Apache-2.0 (`LICENSE-spessasynth.txt`).
+- When a remote cannot open a direct line to the screen, it talks through a public message service instead (`relay.js`; the free public MQTT brokers run by EMQX, HiveMQ and Mosquitto). Messages are encrypted with a key made from the remote code.
 - Phone remote connection: PeerJS, MIT (`vendor/LICENSE-peerjs.txt`); QR code: qrcode-generator by Kazuhiko Arase, MIT.
 - Fallback synth: webaudio-tinysynth by g200kg, Apache-2.0 (`vendor/LICENSE-webaudio-tinysynth.txt`).
 - The two practice songs are traditional tunes, arranged for this app.
