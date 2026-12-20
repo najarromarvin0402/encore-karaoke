@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 21;                                                  // shown in Settings, and told to remotes
+  const BUILD = 22;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1172,6 +1172,7 @@
   }
   $('edSave').addEventListener('click', async () => {
     const s = editing, err = $('edErr');
+    s.edited = true;
     const title = $('edTitle').value.trim(), num = $('edNum').value.trim();
     const bad = (m) => { err.textContent = m; err.hidden = false; };
     if (!title) return bad('Give the song a title.');
@@ -1205,10 +1206,46 @@
     if (/^video\//.test(file.type)) return 'video';
     return null;
   }
-  function namesFrom(base) {
-    const clean = base.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
-    const i = clean.indexOf(' - ');
-    return i > 0 ? { artist: clean.slice(0, i).trim(), title: clean.slice(i + 3).trim() } : { artist: '', title: clean };
+  /* Song file names. "Artist - Title", "Title - Artist", and either one after a catalogue number such as
+     "000027 - A Time for Us - Donny Osmond". Which order a collection uses is worked out from the names themselves:
+     artists repeat from song to song, titles mostly do not. */
+  const NO_ARTIST = /^(unknown|unknown artist|various|various artists|n\/?a|-+)$/i;
+  function stripLead(base) {
+    const clean = String(base || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+    const m = clean.match(/^(\d{1,7})\s*[-.]\s*(.+)$/) || clean.match(/^(\d{5,7})\s+(.+)$/);
+    if (m && (m[1].length >= 5 || m[2].includes(' - '))) return { lead: m[1], rest: m[2].trim() };
+    return { lead: '', rest: clean };
+  }
+  function guessOrder(bases) {
+    const left = new Set(), right = new Set();
+    let n = 0;
+    for (const b of bases) {
+      const r = stripLead(b).rest, i = r.indexOf(' - ');
+      if (i <= 0) continue;
+      left.add(r.slice(0, i).trim().toLowerCase()); right.add(r.slice(r.lastIndexOf(' - ') + 3).trim().toLowerCase()); n++;
+    }
+    if (n < 12) return 'artist-title';
+    return right.size < left.size * 0.75 ? 'title-artist' : 'artist-title';
+  }
+  function namesBy(base, order) {
+    const r = stripLead(base).rest;
+    let title = r, artist = '';
+    if (order === 'title-artist') { const j = r.lastIndexOf(' - '); if (j > 0) { title = r.slice(0, j).trim(); artist = r.slice(j + 3).trim(); } }
+    else { const i = r.indexOf(' - '); if (i > 0) { artist = r.slice(0, i).trim(); title = r.slice(i + 3).trim(); } }
+    if (NO_ARTIST.test(artist)) artist = '';
+    return { title: title || r, artist };
+  }
+  function namesFrom(base) { return namesBy(base, S.importOrder || 'artist-title'); }
+  async function fixNames(list, order) {                          // songs named before this was understood: put title and artist right
+    const changed = [];
+    for (const s of list) {
+      if (s.edited || s.demo || !s.fileName) continue;
+      const nm = namesBy(splitName(s.fileName)[0], order);
+      if (s.kind === 'midi' && s.tagTitle) continue;              // a KAR file's own title tag wins
+      if (nm.title !== s.title || nm.artist !== (s.artist || '')) { s.title = nm.title; s.artist = nm.artist; changed.push(s); }
+    }
+    if (changed.length) { S.rev = (S.rev || 0) + 1; await store.putMany(changed); }
+    return changed.length;
   }
   async function makeSong(file, kind, lrcText) {
     const [base] = splitName(file.name);
@@ -1217,7 +1254,7 @@
     if (kind === 'midi') {
       const info = E.extractMidiLyrics(E.parseMidi(await file.arrayBuffer()));
       song.builtIn = info.lines.length > 0;
-      if (info.title) { song.title = info.title; if (info.artist) song.artist = info.artist; }
+      if (info.title) { song.title = info.title; song.tagTitle = true; if (info.artist) song.artist = info.artist; }
     }
     if (lrcText != null) {
       const parsed = E.parseLrc(lrcText);
@@ -1235,6 +1272,7 @@
     }
     let added = 0, attached = 0, dupes = 0;
     const failed = [];
+    S.importOrder = guessOrder(media.map(([f]) => splitName(f.name)[0]));
     for (const [f, k] of media) {
       if (S.songs.some((s) => s.fileName === f.name && s.size === f.size)) { dupes++; continue; }
       const key = splitName(f.name)[0].toLowerCase();
@@ -1540,6 +1578,7 @@
         }
         let added = 0, attached = 0, full = 0;
         const changed = [];
+        const order = this.cfg.order = guessOrder(media.map(([f]) => splitName(f.name)[0]));
         const seen = new Set(), used = new Set(S.songs.map((s) => s.num));
         let at = 10001;
         const freeNum = () => { while (used.has(String(at)) && at < 99999) at++; return String(at); };   // the lowest number nobody has
@@ -1549,14 +1588,16 @@
           const old = known.get(f.id);
           if (old) {
             if (lrc && !old.cloud.lrcId) { old.cloud.lrcId = lrc.id; old.cloud.lrcRk = lrc.rk; changed.push(old); attached++; }
+            if (old.fileName !== f.name && !old.edited) { old.fileName = f.name; const nm = namesBy(splitName(f.name)[0], order); old.title = nm.title; old.artist = nm.artist; changed.push(old); S.rev = (S.rev || 0) + 1; }
             continue;
           }
           if (hidden.has(f.id)) continue;
           if (S.songs.length >= this.MAX) { full++; continue; }
-          let base = splitName(f.name)[0], num = '';
-          const lead = base.match(/^(\d{5})(?:\s*[-_. ]\s*)(.+)$/);     // "12345 - Artist - Title" keeps its own number on every device
-          if (lead && +lead[1] > 0 && !used.has(lead[1])) { num = lead[1]; base = lead[2]; }
-          const names = namesFrom(base);
+          const base = splitName(f.name)[0];
+          let num = '';
+          const lead = stripLead(base).lead;                         // "12345 - Artist - Title" keeps its own number on every device
+          if (lead.length === 5 && +lead > 0 && !used.has(lead)) num = lead;
+          const names = namesBy(base, order);
           if (!num) num = freeNum();
           used.add(num);
           const song = { id: uid(), num, kind: k, fileName: f.name, size: f.size, blob: null, title: names.title || base, artist: names.artist, lrc: null, builtIn: false, offset: 0, added: Date.now(), sung: 0,
@@ -1570,7 +1611,9 @@
           S.songs = S.songs.filter((s) => !drop.has(s)); S.queue = S.queue.filter((q) => !drop.has(q.song));
           await store.delMany(Array.from(drop, (s) => s.id)); gone = drop.size;
         }
+        const fixed = await fixNames(S.songs.filter((s) => s.cloud), order);
         this.cfg.count = media.length; this.cfg.checked = Date.now(); LS.set('drive', this.cfg);
+        if (fixed) toast('Fixed the title and artist of ' + fixed.toLocaleString() + ' songs.');
         sortSongs(); renderAll();
         if (!quiet || added) toast(added ? 'Added ' + added + (added === 1 ? ' song' : ' songs') + ' from Google Drive.' : 'The songbook already matches the Drive folder.');
         if (bgs[0]) BG.fromDrive(bgs[0]).catch(() => {});
@@ -2521,6 +2564,7 @@
   (async function boot() {
     await store.open();
     S.songs = (await store.all()).filter((s) => s && s.id && s.num && s.title);
+    { const cloud = S.songs.filter((s) => s.cloud); if (cloud.length) { const order = Drive.cfg.order || guessOrder(cloud.map((s) => splitName(s.fileName || '')[0])); Drive.cfg.order = order; fixNames(cloud, order).then((n) => { if (n) { sortSongs(); renderAll(); toast('Fixed the title and artist of ' + n.toLocaleString() + ' songs.'); } }); } }
     const hiddenDemos = LS.get('demoHidden', []);
     E.practiceSongs().forEach((d, i) => {
       const id = 'demo-' + (i + 1), num = String(10001 + i);
