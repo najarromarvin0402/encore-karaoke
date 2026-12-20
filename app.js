@@ -1,4 +1,4 @@
-/* Encore Karaoke: screens, songbook, queue and song maker. */
+/* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);

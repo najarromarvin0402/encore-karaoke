@@ -1,6 +1,6 @@
 {
-  "name": "Encore Karaoke",
-  "short_name": "Encore",
+  "name": "MJN KaraOK",
+  "short_name": "MJN KaraOK",
   "description": "A home karaoke player for your own songs: song numbers, a reserve queue, colour-changing lyrics, key and tempo.",
   "start_url": ".",
   "scope": ".",

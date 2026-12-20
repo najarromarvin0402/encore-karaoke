@@ -1,4 +1,4 @@
-/* Encore Karaoke: song engine.
+/* MJN KaraOK: song engine.
    Reads MIDI/KAR and LRC files, plays MIDI through a small built-in synth,
    and plays audio/video files through one shared media element. */
 (function (global) {

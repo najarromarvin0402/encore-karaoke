@@ -1,4 +1,4 @@
-/* Encore Karaoke: microphone. Level, echo, hearing yourself on the speakers,
+/* MJN KaraOK: microphone. Level, echo, hearing yourself on the speakers,
    reading the pitch you sing, and recording a song together with your voice. */
 (function (global) {
   'use strict';

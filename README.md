@@ -1,4 +1,4 @@
-# Encore Karaoke
+# MJN KaraOK
 
 A home karaoke player that runs in the browser and installs as an app on a PC, phone or tablet.
 
@@ -35,7 +35,7 @@ Keep your song files in one Google Drive folder and the app lists them on every 
 3. In "APIs & Services", open the Library, find **Google Drive API** and press Enable.
 4. In "APIs & Services" → Credentials, choose Create credentials → **API key**, and copy the key.
 5. **Lock the key to this app** (recommended): edit the key, set the website restriction to `https://najarromarvin0402.github.io/*`, and the API restriction to Google Drive API.
-6. In Encore, open **Add songs → Set up Google Drive**, paste the folder link and the key, and press "Save and check for songs". Do this once on each device.
+6. In MJN KaraOK, open **Add songs → Set up Google Drive**, paste the folder link and the key, and press "Save and check for songs". Do this once on each device.
 
 Google's menu names change now and then; look for the nearest match.
 

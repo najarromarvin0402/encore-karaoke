@@ -1,4 +1,4 @@
-/* Encore remote: a phone page that connects straight to a karaoke screen and sends it commands. */
+/* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);

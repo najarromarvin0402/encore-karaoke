@@ -48,7 +48,7 @@ jobs:
             PASS="$(openssl rand -hex 16)"
             echo "::add-mask::$PASS"
             keytool -genkeypair -keystore "$KEY" -storetype PKCS12 -alias encore -keyalg RSA -keysize 2048 -validity 10950 \
-              -storepass "$PASS" -keypass "$PASS" -dname "CN=Encore Karaoke" >/dev/null 2>&1
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=MJN KaraOK" >/dev/null 2>&1
             echo "ENCORE_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
             echo "No signing secrets are set: signing with a throwaway key made for this build only."
           fi
@@ -84,5 +84,5 @@ jobs:
             gh release upload tv-latest encore-karaoke-tv.apk --clobber
             gh release edit tv-latest --notes "$NOTES"
           else
-            gh release create tv-latest encore-karaoke-tv.apk --title "Encore Karaoke for Android TV" --notes "$NOTES" --latest
+            gh release create tv-latest encore-karaoke-tv.apk --title "MJN KaraOK for Android TV" --notes "$NOTES" --latest
           fi

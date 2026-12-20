@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encore Karaoke</string>
+    <string name="app_name">MJN KaraOK</string>
     <string name="no_picker">This device has no file picker. Install a file manager app, then try again.</string>
-    <string name="press_back_again">Press Back again to close Encore Karaoke</string>
+    <string name="press_back_again">Press Back again to close MJN KaraOK</string>
     <string name="no_app_for_link">No app on this device can open that link.</string>
 </resources>

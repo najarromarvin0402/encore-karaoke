@@ -31,8 +31,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Encore Karaoke for Android TV, phones and tablets.
- * The app is a full-screen window onto the Encore Karaoke web app. This class adds what a
+ * MJN KaraOK for Android TV, phones and tablets.
+ * The app is a full-screen window onto the MJN KaraOK web app. This class adds what a
  * browser would otherwise provide: the remote's Back and OK keys, a file picker for songs,
  * the microphone permission, full-screen video, and a friendly page when there is no internet.
  */
