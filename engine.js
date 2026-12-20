@@ -460,6 +460,7 @@
       this.pos = 0; this.idx = 0; this.aCtx = 0; this.aSong = 0;
       this.timer = null; this.onend = null; this.duration = 0; this.starting = false;
       this.held = new Map(); this.sentUntil = 0; this.quietUntil = 0;
+      this.guideProg = -1; this.prog = new Array(16).fill(0);     // guideProg: a voice to sing the melody with, or -1 for the song's own instrument
     }
     get canKey() { return true; }
     get hasGuide() { return this.guideCh >= 0; }
@@ -539,12 +540,15 @@
       const ev = this.midi.events;
       let i = 0;
       this.cc7.fill(100); this.cc91.fill(40);
+      this.prog.fill(0);
       for (; i < ev.length && ev[i].t < to; i++) {
         const e = ev[i];
         if ((e.st & 0xe0) === 0x80) continue;
         if ((e.st & 0xf0) === 0xb0 && this._control(e)) continue;
+        if ((e.st & 0xf0) === 0xc0) { this.prog[e.st & 15] = e.a; if ((e.st & 15) === this.guideCh && this.guideProg >= 0) continue; }
         v.send([e.st, e.a, e.b]);
       }
+      if (this.guideCh >= 0 && this.guideProg >= 0) v.send([0xc0 | this.guideCh, this.guideProg, 0]);
       this._applyMix();
       this.idx = i;
     }
@@ -591,6 +595,8 @@
           if (n === undefined) continue;
           this.held.delete(id);
           v.send([e.st, n, e.b], at);
+        } else if (hi === 0xc0 && (this.prog[ch] = e.a, ch === this.guideCh && this.guideProg >= 0)) {
+          continue;                                               // the melody keeps the singing voice chosen for it
         } else if (hi === 0xb0 && this._control(e, at)) {
           continue;
         } else v.send([e.st, e.a, e.b], at);
@@ -612,6 +618,13 @@
     setTempo(r) { this._reanchor(); this.rate = r; }
     setKey(k) { this.key = k; }                                   // sounding notes finish at their old pitch
     setGuide(g) { this.guide = g; this.setMix({ melody: g }); }
+    setGuideVoice(prog) {                                         // 52 choir "aah", 53 voice "ooh", -1 the song's own instrument
+      prog = prog >= 0 && prog < 128 ? prog : -1;
+      if (prog === this.guideProg) return;
+      this.guideProg = prog;
+      const v = Sound.voice;
+      if (v && this.midi && this.guideCh >= 0 && this.state !== 'idle') v.send([0xc0 | this.guideCh, prog >= 0 ? prog : this.prog[this.guideCh], 0]);
+    }
     setVolume(v) {
       this.vol = v;
       if (!Sound.midiGain || this.state !== 'playing') return;      // while stopped the output stays muted

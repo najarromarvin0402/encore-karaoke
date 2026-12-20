@@ -610,6 +610,9 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
       <label class="lab" for="edKey" style="flex:0 1 150px">Key (−6 to +6)<input class="field" id="edKey" type="number" step="1" min="-6" max="6"></label>
       <label class="lab" for="edTempo" style="flex:0 1 150px">Tempo (%)<input class="field" id="edTempo" type="number" step="5" min="50" max="150"></label>
     </div>
+    <div class="row" id="edVocalRow" hidden>
+      <label class="lab" for="edVocalAt" style="flex:0 1 260px">The vocal track starts at this second of the song<input class="field" id="edVocalAt" type="number" step="0.05" min="-30" max="600"></label>
+    </div>
     <p style="margin:0;color:var(--mute);font-size:13px">The key, tempo and lyric timing you set while singing are kept for this song and used again next time.</p>
     <div id="edErr" class="err" hidden></div>
     <div class="row end"><button class="btn ghost" id="edDropLyrics" type="button" hidden>Remove the lyrics I added</button><button class="btn primary" id="edSave" type="button">Save</button></div>
@@ -785,10 +788,12 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
           <label class="slide" for="bass">Bass boost <input id="bass" type="range" min="-12" max="12" step="1" value="0"><output id="bassOut">0 dB</output></label>
           <label class="slide" for="treble">Treble <input id="treble" type="range" min="-12" max="12" step="1" value="0"><output id="trebleOut">0 dB</output></label>
           <div class="setrow"><span class="cap">Echo</span><div class="seg" id="echoSeg"></div></div>
+          <div class="setrow"><span class="cap">Melody sung by</span><div class="seg" id="guideVoiceSeg"></div></div>
+          <p class="note" id="guideVoiceNote"></p>
           <div class="row"><button class="btn ghost" id="toneReset" type="button">Bass and treble back to 0</button></div>
         </div>
       </div>
-      <p class="note" id="songNote">Bass, drums, melody and others work on MIDI and KAR songs. Bass boost and treble work on every song.</p>
+      <p class="note" id="songNote">Bass, drums, melody and others work on MIDI and KAR songs. Bass boost and treble work on every song. Vocals and Duet show up when the song has a vocal track or a saved duet voice (⋯ menu of the song, or a replay); they keep the song's original key.</p>
     </section>
     <section class="mixsec">
       <div class="sechead"><h3>Instruments · each channel of the song</h3><button class="btn ghost" id="chAll" type="button">All back</button></div>
@@ -808,6 +813,7 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
   </div>
 </div>
 <div class="menu" id="menu" hidden></div>
+<input id="vocalFile" type="file" hidden accept="audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac">
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="vendor/webaudio-tinysynth.min.js"></script>

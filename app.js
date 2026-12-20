@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 24;                                                  // shown in Settings, and told to remotes
+  const BUILD = 25;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -74,7 +74,7 @@
     filter: 'all', sort: LS.get('sort', 'num'), playlists: LS.get('playlists', []), pl: null, scoring: false, skipTo: 0, nameFor: null,
   };
   /* choices made in Settings and the Mixer; old saved values keep working because missing ones fall back to these */
-  const P = Object.assign({ suggest: true, bank: 'standard', mic2Wanted: false, mic2Device: '', mic2Level: 100, mic2Echo: 'light', micSide: 'both', mic2Side: 'both', micMute: false, mic2Mute: false, sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
+  const P = Object.assign({ vocalLevel: 100, duetLevel: 100, guideVoice: 'instrument', suggest: true, bank: 'standard', mic2Wanted: false, mic2Device: '', mic2Level: 100, mic2Echo: 'light', micSide: 'both', mic2Side: 'both', micMute: false, mic2Mute: false, sayNum: true, qrCorner: true, autoFull: !!(window.ENCORE && window.ENCORE.tv), font: 'rounded', size: 100, colour: 'gold', score: true, cheer: true, count: 'dots', skin: 'teal', bg: 'lights', bgEvery: 10,
     mixBass: 100, mixDrums: 100, mixOthers: 100, echo: 'normal', record: false, micWanted: false, micEcho: 'light', micLevel: 100, micMonitor: false, micDevice: '', lyPos: 'middle' }, LS.get('prefs', {}));
   if (P.score === true) P.score = 'fun'; else if (P.score === false) P.score = 'off';      // older saved choice was on or off
   if (!['fun', 'mic', 'off'].includes(P.score)) P.score = 'fun';
@@ -177,6 +177,10 @@
       const m = LS.get('demoMeta', {});
       m[song.id] = { fav: !!song.fav, best: song.best || 0, lastSung: song.lastSung || 0, sung: song.sung || 0, lrc: song.lrc || null, offset: song.offset || 0, key: song.key || 0, tempo: song.tempo || 0 };
       LS.set('demoMeta', m);
+      if (song.vocal || song.duet || song.hadVoices) {           // their sing-along voices are files, so they go in the song store under a side record
+        song.hadVoices = !!(song.vocal || song.duet);
+        await store.put({ id: 'voices-' + song.id, vocal: song.vocal || null, duet: song.duet || null, vocalAt: song.vocalAt || 0, duetAt: song.duetAt || 0 });
+      }
       return;
     }
     const ok = await store.put(song);
@@ -249,6 +253,7 @@
   function frame() {
     requestAnimationFrame(frame);
     const p = S.player, song = S.cur;
+    Voices.sync();
     if (!song || !p) return;
     const t = p.time, d = p.duration || 0;
     $('seekFill').style.width = (d ? Math.min(100, (t / d) * 100) : 0) + '%';
@@ -295,7 +300,7 @@
 
   /* ---------- playing songs ---------- */
   function haltPlayers() {
-    clearTimeout(S.endTimer); Fx.stop('roll', 0.05);
+    clearTimeout(S.endTimer); Fx.stop('roll', 0.05); Voices.stop();
     midiP.onend = null; mediaP.onend = null;
     midiP.unload(); mediaP.unload(); ytP.unload();
     S.player = null; S.lines = []; S.li = 0;
@@ -317,6 +322,7 @@
     $('dialKey').classList.toggle('off', !!p && !p.canKey);
     $('dialKey').title = p && !p.canKey ? 'Key change works on MIDI and KAR songs' : '';
     if (!p) return;
+    if (p.setGuideVoice) p.setGuideVoice(P.guideVoice === 'aah' ? 52 : P.guideVoice === 'ooh' ? 53 : -1);
     p.setVolume(S.volume / 100); p.setGuide(S.guide / 100); p.setTempo(S.tempo / 100); p.setKey(p.canKey ? S.key : 0);
     remember();
     if (p.kind === 'midi') { p.setMix({ bass: P.mixBass / 100, drums: P.mixDrums / 100, others: P.mixOthers / 100 }); p.setEcho(P.echo); }
@@ -405,6 +411,7 @@
     $('tcNote').hidden = song.kind === 'video' || S.lines.length > 0;
     S.player.onend = onSongEnd;
     applyControls();
+    if (song.vocal || song.duet) { try { await E.unlock(); } catch (e) {} Voices.load(song); }
     renderAll();
     if (!$('dlgMix').hidden) renderMixer();
     await tryPlay();
@@ -412,9 +419,61 @@
     if (MIC_OK && P.micWanted && !Mic.on) { try { await micOn(true); } catch (e) {} }
     if (MIC_OK && Mic2 && P.mic2Wanted && !Mic2.on) { try { await micStart(MICS[1], true); } catch (e) {} }
     Scorer.begin();
-    if (P.record && Mic && Mic.on) Mic.recStart();
+    if (P.record && Mic && Mic.on && Mic.recStart()) S.takeAt = S.player ? S.player.time : 0;
     song.sung = (song.sung || 0) + 1; save(song);
   }
+
+  /* ---------- voices that sing along: a singer's vocal track, and your own voice kept for a duet ---------- */
+  /* Each is an audio file played in step with the song: it follows the song's time and tempo, and pauses and skips
+     with it. It does not follow a key change. */
+  const Voices = {
+    tracks: { vocal: null, duet: null },
+    make(name) {
+      const a = new Audio(); a.preload = 'auto'; a.preservesPitch = true;
+      const s = E._sound; let g = null;
+      try { if (s.ctx) { const src = s.ctx.createMediaElementSource(a); g = s.ctx.createGain(); src.connect(g); g.connect(s.input); } } catch (e) { g = null; }
+      return { name, el: a, gain: g, url: null, song: null, at: 0 };
+    },
+    level(name) { return (name === 'vocal' ? P.vocalLevel : P.duetLevel) / 100; },
+    load(song) {
+      for (const name of ['vocal', 'duet']) {
+        const blob = song && (name === 'vocal' ? song.vocal : song.duet);
+        let tr = this.tracks[name];
+        if (!blob) { if (tr) this.clear(tr); continue; }
+        if (!tr) { if (!E._sound.ctx) continue; tr = this.tracks[name] = this.make(name); }
+        if (tr.song === song && tr.blob === blob) continue;
+        this.clear(tr);
+        tr.song = song; tr.blob = blob; tr.at = (name === 'vocal' ? song.vocalAt : song.duetAt) || 0;
+        tr.url = URL.createObjectURL(blob); tr.el.src = tr.url; tr.el.load();
+      }
+      this.apply();
+    },
+    clear(tr) { tr.el.pause(); if (tr.url) URL.revokeObjectURL(tr.url); tr.url = null; tr.song = null; tr.blob = null; tr.el.removeAttribute('src'); try { tr.el.load(); } catch (e) {} },
+    stop() { for (const tr of Object.values(this.tracks)) if (tr) this.clear(tr); },
+    apply() {
+      for (const tr of Object.values(this.tracks)) {
+        if (!tr) continue;
+        const v = this.level(tr.name);
+        if (tr.gain) tr.gain.gain.value = v; else tr.el.volume = Math.min(1, v);
+      }
+    },
+    sync() {                                                       // called on every frame
+      const p = S.player;
+      for (const tr of Object.values(this.tracks)) {
+        if (!tr || !tr.url) continue;
+        const el = tr.el, want = p ? p.time - tr.at : -1, dur = isFinite(el.duration) ? el.duration : Infinity;
+        const go = !!p && p.state === 'playing' && want >= 0 && want < dur && S.cur === tr.song && !S.scoring;
+        if (!go) { if (!el.paused) el.pause(); continue; }
+        const rate = p.kind === 'midi' ? p.rate : (S.tempo / 100);
+        if (Math.abs(el.playbackRate - rate) > 0.001) el.playbackRate = rate;
+        if (el.paused) { try { el.currentTime = want; } catch (e) {} el.play().catch(() => {}); }
+        else if (Math.abs(el.currentTime - want) > 0.25) { try { el.currentTime = want; } catch (e) {} }
+      }
+    },
+  };
+  /* a vocal file goes with the song of the same name: "Song.mid" and "Song (vocal).mp3", or "Song - vocals.mp3" */
+  const VOCAL_RE = /^(.*?)\s*(?:[\(\[]\s*(?:vocals?|voice|guide vocals?)\s*[\)\]]|[-_.]\s*(?:vocals?|voice))$/i;
+  const vocalBase = (base) => { const m = String(base || '').match(VOCAL_RE); return m && m[1] ? m[1].trim() : ''; };
 
   /* ---------- a suggested song to sing next, in a corner of the stage ---------- */
   const Suggest = {
@@ -1022,6 +1081,11 @@
     mk('Drums', () => P.mixDrums, (v) => { setPref('mixDrums', v); applyControls(); }, 'Drums', p && !midi);
     mk('Melody', () => S.guide, (v) => { S.guide = v; LS.set('guide', v); if (S.player) S.player.setGuide(v / 100); }, p && !(p.hasGuide) ? 'This song has no melody guide part' : 'The melody line that guides the singer', p && !(p.hasGuide));
     mk('Others', () => P.mixOthers, (v) => { setPref('mixOthers', v); applyControls(); }, 'Every other instrument', p && !midi);
+    const cur = S.cur;
+    if (cur && cur.vocal) mk('Vocals', () => P.vocalLevel, (v) => { setPref('vocalLevel', v); Voices.apply(); }, 'The singer\'s vocal track of this song');
+    if (cur && cur.duet) mk('Duet', () => P.duetLevel, (v) => { setPref('duetLevel', v); Voices.apply(); }, 'Your saved voice that sings along');
+    seg('guideVoiceSeg', [['instrument', 'Its instrument'], ['aah', 'Voice "aah"'], ['ooh', 'Voice "ooh"']], () => P.guideVoice, (v) => { setPref('guideVoice', v); applyControls(); });
+    $('guideVoiceNote').textContent = p && p.kind === 'midi' && !p.hasGuide ? 'This song has no melody part to sing.' : '';
   }
   function renderSound() {
     $('bass').value = S.bass; $('treble').value = S.treble;
@@ -1215,6 +1279,14 @@
     v.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeDialog(v.id)));
   });
   function closeMenu() { $('menu').hidden = true; }
+  $('vocalFile').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0], song = S.vocalFor; e.target.value = '';
+    if (!f || !song) return;
+    if (!/^audio\//.test(f.type) && !/\.(mp3|m4a|aac|wav|ogg|opus|webm|flac)$/i.test(f.name)) { toast('Choose an audio file, such as an MP3.'); return; }
+    song.vocal = f; await save(song);
+    if (S.cur === song) Voices.load(song);
+    toast('Vocal track added to ' + song.title + '. Set its level in the Mixer under Vocals.');
+  });
   function openMenu(anchor, song) {
     const m = $('menu');
     m.textContent = '';
@@ -1236,6 +1308,9 @@
       const pl = curPlaylist(); closeMenu();
       pl.songIds = pl.songIds.filter((id) => id !== song.id); savePlaylists(); renderBook();
     });
+    if (song.kind !== 'link') add(song.vocal ? 'Change the vocal track…' : 'Add a vocal track…', () => { closeMenu(); S.vocalFor = song; $('vocalFile').click(); });
+    if (song.vocal) add('Remove the vocal track', async () => { closeMenu(); song.vocal = null; await save(song); if (S.cur === song) Voices.load(song); toast('Vocal track removed.'); });
+    if (song.duet) add('Remove the duet voice', async () => { closeMenu(); song.duet = null; await save(song); if (S.cur === song) Voices.load(song); toast('Duet voice removed.'); });
     if (song.cloud && song.blob) add('Remove the copy on this device', async () => {
       closeMenu();
       if (S.cur === song) toIdle();
@@ -1268,7 +1343,7 @@
   let editing = null;
   function openEdit(song) {
     editing = song;
-    $('edTitle').value = song.title; $('edArtist').value = song.artist || ''; $('edNum').value = song.num; $('edOffset').value = song.offset || 0; $('edKey').value = song.key || 0; $('edTempo').value = song.tempo || 100;
+    $('edTitle').value = song.title; $('edArtist').value = song.artist || ''; $('edNum').value = song.num; $('edOffset').value = song.offset || 0; $('edKey').value = song.key || 0; $('edTempo').value = song.tempo || 100; $('edVocalAt').value = song.vocalAt || 0; $('edVocalRow').hidden = !song.vocal;
     $('edErr').hidden = true;
     $('edDropLyrics').hidden = !song.lrc;
     openDialog('dlgEdit');
@@ -1285,6 +1360,7 @@
     s.title = title; s.artist = $('edArtist').value.trim(); s.num = num;
     s.offset = Math.round(Math.max(-10, Math.min(10, parseFloat($('edOffset').value) || 0)) * 10) / 10;
     s.key = Math.max(-6, Math.min(6, parseInt($('edKey').value, 10) || 0));
+    if (s.vocal) s.vocalAt = Math.round(Math.max(-30, Math.min(600, parseFloat($('edVocalAt').value) || 0)) * 100) / 100;
     const tp = parseInt($('edTempo').value, 10) || 100; s.tempo = tp === 100 ? 0 : Math.max(50, Math.min(150, tp));
     if (S.cur === s) { S.key = s.key; S.tempo = s.tempo || 100; applyControls(); }
     sortSongs(); await save(s);
@@ -1376,6 +1452,9 @@
     let added = 0, attached = 0, dupes = 0;
     const failed = [];
     S.importOrder = guessOrder(media.map(([f]) => splitName(f.name)[0]));
+    const vocals = new Map();
+    for (let i = media.length - 1; i >= 0; i--) { const [f, k] = media[i], vb = k === 'audio' ? vocalBase(splitName(f.name)[0]) : ''; if (vb) { vocals.set(vb.toLowerCase(), f); media.splice(i, 1); } }
+    for (const [vb, f] of vocals) { const s = S.songs.find((x) => x.fileName && splitName(x.fileName)[0].toLowerCase() === vb); if (s) { s.vocal = f; await save(s); attached++; vocals.delete(vb); } }
     for (const [f, k] of media) {
       if (S.songs.some((s) => s.fileName === f.name && s.size === f.size)) { dupes++; continue; }
       const key = splitName(f.name)[0].toLowerCase();
@@ -1383,6 +1462,7 @@
         const lrcFile = k === 'video' ? null : lrcs.get(key);
         const song = await makeSong(f, k, lrcFile ? await lrcFile.text() : null);
         if (lrcFile) lrcs.delete(key);
+        if (vocals.has(key)) { song.vocal = vocals.get(key); vocals.delete(key); }
         S.songs.push(song); await save(song); added++;
       } catch (e) { failed.push(f.name + ': ' + (e.message || 'could not be read.')); }
     }
@@ -1674,9 +1754,12 @@
         const lrcs = new Map(), media = [];
         const bgs = files.filter((f) => BGV.test(f.name)).sort((a, b) => a.path.length - b.path.length);   // bgv.mp4: the video behind the lyrics, not a song
         const bgIds = new Set(bgs.map((f) => f.id));
+        const vocalFiles = new Map();
         for (const f of files) {
           if (bgIds.has(f.id)) continue;
           const k = kindOf({ name: f.name, type: '' });
+          const vb = k === 'audio' ? vocalBase(splitName(f.name)[0]) : '';
+          if (vb) { vocalFiles.set((f.path + vb).toLowerCase(), f); continue; }
           if (k === 'lrc') lrcs.set((f.path + splitName(f.name)[0]).toLowerCase(), f); else if (k) media.push([f, k]);
         }
         let added = 0, attached = 0, full = 0;
@@ -1688,8 +1771,10 @@
         for (const [f, k] of media) {
           seen.add(f.id);
           const lrc = k === 'video' ? null : lrcs.get((f.path + splitName(f.name)[0]).toLowerCase());
+          const vf = k === 'video' ? null : vocalFiles.get((f.path + splitName(f.name)[0]).toLowerCase());
           const old = known.get(f.id);
           if (old) {
+            if (vf && old.cloud.vocalId !== vf.id) { old.cloud.vocalId = vf.id; old.cloud.vocalRk = vf.rk; changed.push(old); attached++; }
             if (lrc && !old.cloud.lrcId) { old.cloud.lrcId = lrc.id; old.cloud.lrcRk = lrc.rk; changed.push(old); attached++; }
             if (old.fileName !== f.name && !old.edited) { old.fileName = f.name; const nm = namesBy(splitName(f.name)[0], order); old.title = nm.title; old.artist = nm.artist; changed.push(old); S.rev = (S.rev || 0) + 1; }
             continue;
@@ -1704,7 +1789,7 @@
           if (!num) num = freeNum();
           used.add(num);
           const song = { id: uid(), num, kind: k, fileName: f.name, size: f.size, blob: null, title: names.title || base, artist: names.artist, lrc: null, builtIn: false, offset: 0, added: Date.now(), sung: 0,
-            cloud: { id: f.id, rk: f.rk, lrcId: lrc ? lrc.id : '', lrcRk: lrc ? lrc.rk : '' } };
+            cloud: { id: f.id, rk: f.rk, lrcId: lrc ? lrc.id : '', lrcRk: lrc ? lrc.rk : '', vocalId: vf ? vf.id : '', vocalRk: vf ? vf.rk : '' } };
           S.songs.push(song); changed.push(song); added++;
         }
         if (changed.length && !(await store.putMany(changed)) && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song list. It stays until you close the page.'); }
@@ -1746,6 +1831,7 @@
       if (!blob.size) throw new Error('Google Drive sent an empty file.');
       let lrc = null;
       if (song.cloud.lrcId && !song.lrc) { try { lrc = await (await this.blob(song.cloud.lrcId, song.cloud.lrcRk)).text(); } catch (e) {} }
+      if (song.cloud.vocalId && !song.vocal) { try { const v = await this.blob(song.cloud.vocalId, song.cloud.vocalRk); if (v.size) song.vocal = v; } catch (e) {} }
       if (song.kind === 'midi') { try { song.builtIn = E.extractMidiLyrics(E.parseMidi(await blob.arrayBuffer())).lines.length > 0; } catch (e) {} }
       if (lrc && E.parseLrc(lrc).lines.length) song.lrc = lrc;
       song.blob = blob; song.size = blob.size;
@@ -2029,7 +2115,7 @@
     const voiceOnly = !!(S.player && S.player.kind === 'yt');
     Mic.recStop().then((t) => {
       if (!t || t.seconds < 15 || !t.blob.size) return;
-      S.takes.unshift({ id: uid(), title: song.title, num: song.num, blob: t.blob, url: URL.createObjectURL(t.blob), seconds: t.seconds, voiceOnly });
+      S.takes.unshift({ id: uid(), songId: song.id, title: song.title, num: song.num, blob: t.blob, url: URL.createObjectURL(t.blob), seconds: t.seconds, voiceOnly, voice: t.voice || null, at: S.takeAt || 0 });
       for (const old of S.takes.splice(3)) URL.revokeObjectURL(old.url);
       renderTakes();
     });
@@ -2050,6 +2136,13 @@
       dl.style.textDecoration = 'none';
       const del = el('button', 'btn ghost', 'Delete'); del.type = 'button';
       del.addEventListener('click', () => { a.pause(); URL.revokeObjectURL(t.url); S.takes = S.takes.filter((x) => x !== t); renderTakes(); });
+      const song = S.songs.find((s) => s.id === t.songId);
+      if (t.voice && song && song.kind !== 'link') {
+        const duet = el('button', 'btn', song.duet ? 'Use this voice for the duet instead' : 'Sing a duet with this next time'); duet.type = 'button';
+        duet.title = 'Keeps your voice from this replay. The next time ' + song.title + ' is sung, it sings along.';
+        duet.addEventListener('click', async () => { song.duet = t.voice; song.duetAt = t.at || 0; await save(song); renderTakes(); toast('Saved. Next time you sing ' + song.title + ', this voice sings along. Set its level in the Mixer under Duet.'); });
+        row.appendChild(duet);
+      }
       row.append(dl, del); card.append(a, row); box.appendChild(card);
     }
   }
@@ -2115,9 +2208,9 @@
     const o = el('output', '', P[x.lvl] + '%');
     r.addEventListener('input', () => { setPref(x.lvl, +r.value); o.textContent = r.value + '%'; m.level = r.value / 100; m.apply(); });
     lab.append(r, o); box.appendChild(lab);
-    const echoRow = el('div', 'setrow'); echoRow.appendChild(el('span', 'cap', 'Echo'));
+    const echoRow = el('div', 'setrow'); echoRow.appendChild(el('span', 'cap', 'Effect'));
     const segBox = el('div', 'seg'); segBox.id = 'micEcho' + x.n; echoRow.appendChild(segBox); box.appendChild(echoRow);
-    seg(segBox.id, [['off', 'Off'], ['light', 'Light'], ['strong', 'Strong']], () => P[x.echo], (v) => { setPref(x.echo, v); m.echo = v; m.apply(); });
+    seg(segBox.id, [['off', 'Off'], ['light', 'Echo'], ['strong', 'Big echo'], ['studio', 'Studio'], ['hall', 'Hall'], ['stadium', 'Stadium']], () => P[x.echo], (v) => { setPref(x.echo, v); m.echo = v; m.apply(); });
   }
   if (MIC_OK) {
     $('btnMic').addEventListener('click', () => { if (Mic.on) micOff(); else micOn(false).catch((e) => toast(e.message)); });
@@ -2746,14 +2839,16 @@
   /* ---------- start ---------- */
   (async function boot() {
     await store.open();
-    S.songs = (await store.all()).filter((s) => s && s.id && s.num && s.title);
+    const stored = await store.all();
+    S.songs = stored.filter((s) => s && s.id && s.num && s.title);
+    const demoVoices = new Map(stored.filter((s) => s && /^voices-/.test(s.id)).map((s) => [s.id.slice(7), s]));
     { const cloud = S.songs.filter((s) => s.cloud); if (cloud.length) { const order = Drive.cfg.order || guessOrder(cloud.map((s) => splitName(s.fileName || '')[0])); Drive.cfg.order = order; fixNames(cloud, order).then((n) => { if (n) { sortSongs(); renderAll(); toast('Fixed the title and artist of ' + n.toLocaleString() + ' songs.'); } }); } }
     const hiddenDemos = LS.get('demoHidden', []);
     E.practiceSongs().forEach((d, i) => {
       const id = 'demo-' + (i + 1), num = String(10001 + i);
       if (hiddenDemos.includes(id) || songByNum(num)) return;
-      const names = splitName(d.name);
-      S.songs.push(Object.assign({ id, num, kind: 'midi', fileName: d.name, size: d.bytes.length, blob: new Blob([d.bytes], { type: 'audio/midi' }), title: names[0], artist: 'Traditional', lrc: null, builtIn: true, offset: 0, added: 0, sung: 0, demo: true }, LS.get('demoMeta', {})[id] || {}));
+      const names = splitName(d.name), vx = demoVoices.get(id);
+      S.songs.push(Object.assign({ id, num, kind: 'midi', fileName: d.name, size: d.bytes.length, blob: new Blob([d.bytes], { type: 'audio/midi' }), title: names[0], artist: 'Traditional', lrc: null, builtIn: true, offset: 0, added: 0, sung: 0, demo: true }, LS.get('demoMeta', {})[id] || {}, vx ? { vocal: vx.vocal || null, duet: vx.duet || null, vocalAt: vx.vocalAt || 0, duetAt: vx.duetAt || 0, hadVoices: true } : {}));
     });
     sortSongs();
     renderAll();

@@ -35,7 +35,22 @@
     return { hz: 0, clarity: top, rms };
   }
 
-  const ECHO = { off: [0, 0], light: [0.25, 0.35], strong: [0.45, 0.6] };
+  /* voice effects: an echo (delay with feedback) and a room (reverb), mixed into the voice */
+  const FX = {
+    off: { d: 0.19, fb: 0, wet: 0, room: 0, roomWet: 0 },
+    light: { d: 0.19, fb: 0.25, wet: 0.35, room: 0, roomWet: 0 },
+    strong: { d: 0.19, fb: 0.45, wet: 0.6, room: 0, roomWet: 0 },
+    studio: { d: 0.12, fb: 0, wet: 0, room: 0.8, roomWet: 0.28 },
+    hall: { d: 0.22, fb: 0.15, wet: 0.14, room: 2.4, roomWet: 0.42 },
+    stadium: { d: 0.34, fb: 0.32, wet: 0.3, room: 4.0, roomWet: 0.5 },
+  };
+  const rooms = new Map();
+  function roomOf(ctx, sec) {                                       // a made-up room: noise that dies away over sec seconds
+    if (rooms.has(sec)) return rooms.get(sec);
+    const n = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.6) * (i < 90 ? i / 90 : 1); }
+    rooms.set(sec, buf); return buf;
+  }
   function friendly(e) {
     const name = e && e.name;
     if (name === 'NotAllowedError' || name === 'SecurityError') return new Error('The browser blocked the microphone. Allow it from the icon beside the address bar, then try again.');
@@ -77,13 +92,17 @@
       else src.connect(pre);
       pre.connect(analyser);                                            // the level bar and the pitch reading still work when muted
       const delay = ctx.createDelay(1), fb = ctx.createGain(), wet = ctx.createGain(), bus = ctx.createGain(), mon = ctx.createGain(), recMic = ctx.createGain();
+      const conv = ctx.createConvolver(), roomWet = ctx.createGain(), toVoice = ctx.createGain();
       analyser.fftSize = 2048; delay.delayTime.value = 0.19;
       pre.connect(gain); gain.connect(bus);
       gain.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(bus);
+      gain.connect(conv); conv.connect(roomWet); roomWet.connect(bus);
+      if (!shared.voiceDest) shared.voiceDest = ctx.createMediaStreamDestination();   // the voice alone, for singing a duet with later
+      bus.connect(toVoice); toVoice.connect(shared.voiceDest);
       bus.connect(mon); mon.connect(snd.limiter);                         // to the speakers, when asked
       if (!shared.recDest) { shared.recDest = ctx.createMediaStreamDestination(); snd.limiter.connect(shared.recDest); }
       bus.connect(recMic); recMic.connect(shared.recDest);                  // to the recording, when it is not already in the speakers' mix
-      this.stream = stream; this.nodes = { src, split, pre, gain, analyser, delay, fb, wet, bus, mon, recMic };
+      this.stream = stream; this.nodes = { src, split, pre, gain, analyser, delay, fb, wet, bus, mon, recMic, conv, roomWet, toVoice }; this.roomSec = -1;
       this.buf = new Float32Array(analyser.fftSize);
       this.on = true;
       this.apply();
@@ -91,8 +110,10 @@
     apply() {
       const n = this.nodes;
       if (!n) return;
-      const e = ECHO[this.echo] || ECHO.light;
-      n.gain.gain.value = this.muted ? 0 : this.level; n.fb.gain.value = e[0]; n.wet.gain.value = e[1];
+      const f = FX[this.echo] || FX.light;
+      n.gain.gain.value = this.muted ? 0 : this.level; n.fb.gain.value = f.fb; n.wet.gain.value = f.wet; n.delay.delayTime.value = f.d;
+      if (f.room && this.roomSec !== f.room) { n.conv.buffer = roomOf(n.conv.context, f.room); this.roomSec = f.room; }
+      n.roomWet.gain.value = f.room ? f.roomWet : 0;
       n.mon.gain.value = this.monitor ? 1 : 0; n.recMic.gain.value = this.monitor ? 0 : 1;
     },
     stop() {
@@ -124,6 +145,12 @@
       this.chunks = [];
       this.rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) this.chunks.push(ev.data); };
       this.rec.start(1000);
+      this.vchunks = []; this.vrec = null;
+      try {
+        this.vrec = new global.MediaRecorder(shared.voiceDest.stream, mime ? { mimeType: mime } : undefined);
+        this.vrec.ondataavailable = (ev) => { if (ev.data && ev.data.size) this.vchunks.push(ev.data); };
+        this.vrec.start(1000);
+      } catch (e) { this.vrec = null; }
       this.recStarted = Date.now();
       return true;
     },
@@ -132,8 +159,10 @@
         const r = this.rec;
         if (!r) { res(null); return; }
         this.rec = null;
-        const seconds = (Date.now() - this.recStarted) / 1000, chunks = this.chunks;
-        r.onstop = () => res({ blob: new Blob(chunks, { type: r.mimeType || 'audio/webm' }), seconds });
+        const seconds = (Date.now() - this.recStarted) / 1000, chunks = this.chunks, vr = this.vrec, vchunks = this.vchunks;
+        this.vrec = null;
+        const voiceDone = new Promise((ok) => { if (!vr) { ok(null); return; } vr.onstop = () => ok(vchunks.length ? new Blob(vchunks, { type: vr.mimeType || 'audio/webm' }) : null); try { vr.stop(); } catch (e) { ok(null); } });
+        r.onstop = () => voiceDone.then((voice) => res({ blob: new Blob(chunks, { type: r.mimeType || 'audio/webm' }), seconds, voice }));
         try { r.stop(); } catch (e) { res(null); }
       });
     },
