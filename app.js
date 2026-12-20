@@ -1,6 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
+  const BUILD = 15;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1643,7 +1644,7 @@
       if (!/^[A-Z2-9]{8}$/.test(this.code)) this.newCode();
       this.status = 'connecting'; renderRemote();
       const peer = this.peer = new window.Peer('encore-kara-' + this.code.toLowerCase(), Object.assign({ debug: 0 }, window.ENCORE_PEER || {}));
-      peer.on('open', () => { this.status = 'ready'; this.wasReady = true; renderRemote(); });
+      peer.on('open', () => { this.status = 'ready'; this.wasReady = true; this.takenTries = 0; renderRemote(); });
       peer.on('connection', (c) => this.accept(c));
       peer.on('disconnected', () => {
         if (this.peer !== peer) return;
@@ -1656,7 +1657,13 @@
         if (type === 'peer-unavailable') return;                 // a phone's own problem, not ours
         // Phones talk to this screen directly. Losing the connection service only stops new phones from joining,
         // so phones already linked are left alone while the screen signs in again.
-        if (type === 'unavailable-id' && !this.conns.size && !this.wasReady) { this.status = 'taken'; this.stop(true); renderRemote(); return; }
+        if (type === 'unavailable-id' && !this.conns.size && !this.wasReady) {
+          this.takenTries = (this.takenTries || 0) + 1;
+          if (this.takenTries > 4) { this.status = 'taken'; this.stop(true); renderRemote(); return; }
+          this.status = 'connecting'; renderRemote();
+          clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer) { this.stop(true); this.start(); } }, 12000);
+          return;
+        }
         this.status = this.conns.size ? 'ready' : 'offline'; renderRemote();
         clearTimeout(this.retry);
         this.retry = setTimeout(() => {
@@ -1666,9 +1673,16 @@
         }, type === 'unavailable-id' ? 15000 : 5000);
       });
       clearInterval(this.timer); this.timer = setInterval(() => this.push(), 700);
+      clearInterval(this.watch); this.watch = setInterval(() => this.check(), 20000);
+    },
+    check() {                                                       // a screen left on for hours must stay findable
+      const peer = this.peer;
+      if (!peer || P.remote !== true) return;
+      if (peer.destroyed) { this.stop(true); this.start(); return; }
+      if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} }
     },
     stop(keepStatus) {
-      clearInterval(this.timer); clearTimeout(this.retry);
+      clearInterval(this.timer); clearInterval(this.watch); clearTimeout(this.retry);
       const p = this.peer; this.peer = null; this.wasReady = false;
       for (const c of this.conns) { try { c.close(); } catch (e) {} }
       this.conns.clear();
@@ -1680,7 +1694,7 @@
       const gone = () => { this.conns.delete(c); renderRemote(); };
       c.on('open', () => {
         this.conns.add(c);
-        try { c.send({ t: 'hello', v: 1 }); this.sendSongs(c, this.songsMsg()); c.send(this.stateMsg()); } catch (e) {}
+        try { c.send({ t: 'hello', v: 1, build: BUILD }); this.sendSongs(c, this.songsMsg()); c.send(this.stateMsg()); } catch (e) {}
         renderRemote();
       });
       c.on('data', (m) => { try { this.handle(c, m); } catch (e) {} });
@@ -1809,6 +1823,8 @@
   };
   $('remJoinGo').addEventListener('click', joinGo);
   $('remJoin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); joinGo(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Remote.check(); });
+  window.addEventListener('online', () => Remote.check());
   $('btnRemote').addEventListener('click', () => {
     if (P.remote == null) { setPref('remote', true); Remote.start(); }       // the first visit turns it on
     openDialog('dlgRemote'); renderRemote();
@@ -2052,6 +2068,7 @@
     applyPrefs(); BG.load(); renderMic(); renderTakes();
     renderRemote(); if (WEB && P.remote === true) Remote.start();
     renderDrive();
+    $('buildNo').textContent = 'Version ' + BUILD;
     if (WEB && Drive.on() && ((Drive.cfg.count || 0) < 3000 || Date.now() - (Drive.cfg.checked || 0) > 6 * 3600e3)) setTimeout(() => { Drive.sync(true).then(() => renderDrive(), () => {}); }, 2500);   // pick up songs added to the folder since last time
     if (TV) setTimeout(() => navFocus(navStart(document.body, navItems(document.body))), 300);
     try { E.loadVoice().then(renderSound, renderSound); renderSound(); } catch (e) {}
@@ -2068,7 +2085,16 @@
   }
   /* ---------- the installable site: offline copy and an Install button ---------- */
   if (WEB) {
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator) {
+      const had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register('sw.js').then((reg) => { setInterval(() => reg.update().catch(() => {}), 30 * 60e3); }).catch(() => {});
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {     // a newer version arrived: switch to it when nobody is singing
+        if (!had || reloaded) return;
+        const go = () => { if (S.cur || S.queue.length || document.querySelector('.veil:not([hidden])')) return false; reloaded = true; location.reload(); return true; };
+        if (!go()) { const t = setInterval(() => { if (go()) clearInterval(t); }, 5000); }
+      });
+    }
     let offer = null;
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; $('btnInstall').hidden = false; });
     window.addEventListener('appinstalled', () => { offer = null; $('btnInstall').hidden = true; });

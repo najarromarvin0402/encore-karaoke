@@ -1,6 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
+  const BUILD = 15;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -20,7 +21,7 @@
     R.code = clean(code);
     if (R.code.length !== 8) { $('joinErr').textContent = 'The code has eight letters and numbers.'; return; }
     R.wanted = true; R.tries = 0; R.everOpen = false;
-    $('joinErr').textContent = 'Connecting…'; $('go').disabled = true;
+    $('joinErr').textContent = 'Reaching the connection service…'; $('go').disabled = true;
     open();
   }
   function open() {
@@ -31,6 +32,7 @@
     const old = R.peer; R.peer = null; R.conn = null;
     if (old) { try { old.destroy(); } catch (e) {} }
     const peer = R.peer = new window.Peer(Object.assign({ debug: 0 }, window.ENCORE_PEER || {}));
+    R.stage = 'service';
     // The link to the screen is direct. The connection service is only needed to find it, so losing the service
     // while the link is up is no reason to drop the link: quietly sign in again instead.
     const relink = () => { clearTimeout(R.relink); R.relink = setTimeout(() => { if (live() && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} } }, 4000); };
@@ -39,7 +41,13 @@
     peer.on('open', () => {
       if (!live() || conn) return;                                       // signing in again later does not start a second link
       conn = R.conn = peer.connect('encore-kara-' + R.code.toLowerCase(), { reliable: true, serialization: 'json' });
-      const giveUp = setTimeout(() => { if (live() && !conn.open) again('The screen did not answer.'); }, 15000);
+      R.stage = 'link';
+      if (!R.everOpen) $('joinErr').textContent = 'Looking for the screen…';
+      const giveUp = setTimeout(() => {
+        if (!live() || conn.open) return;
+        let ice = ''; try { ice = conn.peerConnection.iceConnectionState; } catch (e) {}
+        again('The screen was found but the link did not form' + (ice ? ' (' + ice + ')' : '') + '. Put this device on the same Wi-Fi as the screen and try again.');
+      }, 15000);
       conn.on('open', () => {
         if (!live()) return;
         clearTimeout(giveUp); clearTimeout(R.retry);
@@ -60,7 +68,7 @@
         if (R.everOpen && R.tries < 20) again(why); else fail(why);       // a wrong code should say so at once; a screen that left, after about two minutes
       }
       else if (linked()) relink();
-      else again('Could not reach the connection service. Check the internet.');
+      else again('Could not reach the connection service' + (e && e.type ? ' (' + e.type + ')' : '') + '. Check the internet on this device.');
     });
     peer.on('disconnected', () => { if (!live() || !R.wanted) return; if (linked()) relink(); else again('The connection dropped.'); });
   }
@@ -68,8 +76,10 @@
     if (!R.wanted) return;
     clearTimeout(R.retry);
     R.tries++;
-    if (!R.everOpen && R.tries >= 2) { fail(why); return; }               // never got through: back to the code box
-    if (R.everOpen) $('lost').hidden = false;
+    if (!R.everOpen && R.tries >= 3) { fail(why); return; }               // never got through: back to the code box
+    R.why = why;
+    if (R.everOpen) { $('lost').hidden = false; $('lost').textContent = 'Connection lost. Trying again… ' + (R.tries > 2 ? why : ''); }
+    else $('joinErr').textContent = 'Trying again… ' + why;
     R.retry = setTimeout(open, Math.min(8000, 1500 * R.tries));
   }
   function fail(why) {
@@ -82,6 +92,7 @@
 
   function onData(m) {
     if (!m || typeof m !== 'object') return;
+    if (m.t === 'hello') { R.screenBuild = m.build || 0; if (R.screenBuild < BUILD) note('The karaoke screen is running an older version. Close and reopen the app on the screen.', true); else if (R.screenBuild > BUILD) note('This remote page is out of date. Reload it.', true); return; }
     if (m.t === 'songs' && Array.isArray(m.songs)) {                    // a long songbook arrives in pieces
       const part = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4] }));
       if (m.first !== false) R.incoming = [];
@@ -202,5 +213,12 @@
   };
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('online', wake);
+  $('buildNo').textContent = $('buildNo2').textContent = 'Version ' + BUILD;
+  if ('serviceWorker' in navigator) {                                   // so this page also picks up new versions at once
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
+  }
   window.EncoreRemote = R;
 })();
