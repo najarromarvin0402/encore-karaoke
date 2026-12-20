@@ -37,6 +37,8 @@ Keep your song files in one Google Drive folder and the app lists them on every 
 5. **Lock the key to this app** (recommended): edit the key, set the website restriction to `https://najarromarvin0402.github.io/*`, and the API restriction to Google Drive API.
 6. In MJN KaraOK, open **Add songs → Set up Google Drive**, paste the folder link and the key, and press "Save and check for songs". Do this once on each device.
 
+**On a TV, skip the typing.** Set up Google Drive on your phone first (or paste the link and key into the phone remote's Add tab). Then open Phone remote on the TV, connect the phone, and press "Send my Drive setup to the screen". Press Allow on the TV.
+
 Google's menu names change now and then; look for the nearest match.
 
 File names:

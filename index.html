@@ -606,6 +606,15 @@ textarea.field{min-height:220px;resize:vertical;line-height:1.5}
   </div>
 </div>
 
+<!-- A phone asks to set this screen up -->
+<div class="veil" id="dlgAsk" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="askH" style="width:min(460px,100%)">
+    <div class="head"><h2 id="askH">Connect to Google Drive?</h2></div>
+    <p id="askText">A phone using the remote wants to connect this screen to its Google Drive song folder.</p>
+    <div class="row end"><button class="btn" id="askNo" type="button">Not now</button><button class="btn primary" id="askYes" type="button">Allow</button></div>
+  </div>
+</div>
+
 <div class="pop" id="soundPop" hidden>
   <h3>Tone</h3>
   <label class="slide" for="bass">Bass <input id="bass" type="range" min="-12" max="12" step="1" value="0"><output id="bassOut">0</output></label>

@@ -154,6 +154,28 @@
     const text = $('msg').value.trim();
     if (text && send({ c: 'msg', text })) { $('msg').value = ''; note('Sent to the screen.'); }
   });
+  /* The Drive folder link and key go from this phone to the screen, so nobody has to type them with a TV remote. */
+  const savedDrive = () => { try { const d = JSON.parse(localStorage.getItem('encore.drive') || '{}'); return d && d.link && d.key ? d : null; } catch (e) { return null; } };
+  function renderDriveBox() {
+    const d = savedDrive();
+    $('drvFields').hidden = !!d;
+    $('drvNote').textContent = d ? 'This phone is already set up. Send the same folder to the screen, then press Allow there.'
+      : 'Paste your folder link and Google key here once. They are saved on this phone and sent to the screen, so you never type them on the TV.';
+    $('drvSend').textContent = d ? 'Send my Drive setup to the screen' : 'Save and send to the screen';
+  }
+  $('drvSend').addEventListener('click', () => {
+    let d = savedDrive();
+    if (!d) {
+      const link = $('drvLink').value.trim(), key = $('drvKey').value.trim();
+      if (!/\/folders\/[\w-]{10,}/.test(link)) { note('Paste the folder link from Google Drive (Share, then Copy link).', true); return; }
+      if (!/^[\w-]{20,200}$/.test(key)) { note('Paste the Google key. It is one long line of letters and numbers.', true); return; }
+      d = { link, key };
+      try { localStorage.setItem('encore.drive', JSON.stringify(d)); } catch (e) {}
+      $('drvLink').value = ''; $('drvKey').value = ''; renderDriveBox();
+    }
+    if (send({ c: 'drive', link: d.link, key: d.key })) note('Sent. Press Allow on the screen.');
+  });
+  renderDriveBox();
   $('leave').addEventListener('click', () => { store.set('code', ''); try { history.replaceState(null, '', location.pathname); } catch (e) {} fail(''); $('code').value = ''; });
 
   const first = clean(location.hash.slice(1)) || clean(store.get('code'));

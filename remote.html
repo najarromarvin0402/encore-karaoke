@@ -121,6 +121,13 @@ button{cursor:pointer}
       <h2>Message on the screen</h2>
       <label for="msg">Shown on the karaoke screen for a few seconds<input class="field" id="msg" type="text" maxlength="90" placeholder="Happy birthday, Lola!" autocomplete="off"></label>
       <button class="btn" id="msgSend" type="button">Send</button>
+      <h2>Google Drive songs on the screen</h2>
+      <p id="drvNote" style="margin:0;color:var(--mute);font-size:14px"></p>
+      <div id="drvFields">
+        <label for="drvLink">Folder link<input class="field" id="drvLink" type="url" placeholder="https://drive.google.com/drive/folders/..." autocomplete="off" spellcheck="false"></label>
+        <label for="drvKey" style="margin-top:12px">Google key<input class="field" id="drvKey" type="text" placeholder="AIza..." autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </div>
+      <button class="btn primary" id="drvSend" type="button">Send to the screen</button>
       <h2>This remote</h2>
       <button class="btn" id="leave" type="button">Disconnect and use another code</button>
     </div>

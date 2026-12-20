@@ -179,7 +179,7 @@
     if (!ok && !S.warnedSave) { S.warnedSave = true; toast('This browser did not save the song. It stays until you close the page.'); }
   }
   const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes', 'dlgRemote', 'dlgDrive'];
+  const DIALOGS = ['dlgAdd', 'dlgEdit', 'dlgMake', 'dlgSet', 'dlgName', 'dlgTakes', 'dlgRemote', 'dlgDrive', 'dlgAsk'];
   const dialogOpen = () => DIALOGS.some((id) => !$(id).hidden);
 
   /* ---------- stage ---------- */
@@ -1727,10 +1727,33 @@
         case 'top': { const i = S.queue.findIndex((q) => q.qid === m.qid); if (i > 0) { S.queue.unshift(S.queue.splice(i, 1)[0]); renderAll(); } break; }
         case 'yt': { const r = await addYouTube(m.url, m.title, m.artist); if (r.error && !r.song) reply(r.error, false); else { reserve(r.song); reply('Added and reserved: ' + r.song.num + ' · ' + r.song.title, true); } break; }
         case 'msg': showGuestMsg(m.text); break;
+        case 'drive': {                                               // the phone hands over its Drive folder, so nobody types a key on a TV
+          const link = String(m.link || '').trim().slice(0, 300), key = String(m.key || '').trim();
+          if (!Drive.parse(link) || !/^[\w-]{20,200}$/.test(key)) { reply('That Drive setup does not look right. Set up Google Drive on this phone first.', false); break; }
+          if (Drive.cfg.link === link && Drive.cfg.key === key) { reply('The screen already uses this Drive folder.', true); break; }
+          if (askBusy) { reply('The screen is already answering a request.', false); break; }
+          const ok = await askOnScreen(Drive.on() ? 'A phone using the remote wants to switch this screen to its own Google Drive song folder.' : 'A phone using the remote wants to connect this screen to its Google Drive song folder.');
+          if (!ok) { reply('The screen said no.', false); break; }
+          Drive.cfg = Object.assign({}, Drive.cfg, { link, key }); LS.set('drive', Drive.cfg); LS.set('driveBgOff', '');
+          try { const r = await Drive.sync(false); renderDrive(); reply(r ? 'Connected. ' + r.total.toLocaleString() + (r.total === 1 ? ' song' : ' songs') + ' in the folder.' : 'Connected. The screen is still reading the folder.', true); }
+          catch (e) { renderDrive(e.message, true); reply(e.message, false); }
+          break;
+        }
       }
       this.push();
     },
   };
+  let askBusy = false;
+  function askOnScreen(text) {                                       // someone at the screen has to say yes
+    return new Promise((res) => {
+      askBusy = true;
+      $('askText').textContent = text;
+      const done = (ok) => { clearTimeout(timer); askBusy = false; $('askYes').onclick = $('askNo').onclick = null; if (!$('dlgAsk').hidden) closeDialog('dlgAsk'); res(ok); };
+      const timer = setTimeout(() => done(false), 60000);
+      $('askYes').onclick = () => done(true); $('askNo').onclick = () => done(false);
+      openDialog('dlgAsk');
+    });
+  }
   let guestTimer = null;
   function showGuestMsg(text) {
     text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 90);
