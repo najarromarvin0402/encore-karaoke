@@ -68,6 +68,12 @@ button{cursor:pointer}
 .form h2{margin:8px 0 0;font:700 14px/1.2 var(--display);color:var(--gold)}
 .note{pointer-events:none;position:fixed;left:12px;right:12px;bottom:14px;background:var(--paper);color:#10202a;font-weight:700;padding:11px 14px;border-radius:10px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.45);z-index:5}
 .note.bad{background:var(--rose);color:#2a0009}
+/* A laptop or tablet: keep the column a comfortable width in the middle of the window. */
+@media (min-width:820px){
+  body{max-width:780px;margin:0 auto;border-left:1px solid var(--edge);border-right:1px solid var(--edge)}
+  .note{left:50%;right:auto;transform:translateX(-50%);width:min(740px,calc(100% - 24px))}
+  .row{padding:12px 18px}
+}
 .lost{background:var(--rose);color:#2a0009;font-weight:700;text-align:center;padding:6px 10px;font-size:14px}
 </style>
 </head>
@@ -75,7 +81,7 @@ button{cursor:pointer}
 
 <section class="join" id="join">
   <h1>MJN KaraOK remote</h1>
-  <p>Type the code shown under Phone remote on the karaoke screen.</p>
+  <p>Type the code shown under Phone remote on the karaoke screen. This works on a phone, tablet or laptop.</p>
   <input class="field" id="code" type="text" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" aria-label="Remote code">
   <button class="btn primary" id="go" type="button">Connect</button>
   <div class="err" id="joinErr" role="status"></div>
@@ -130,6 +136,7 @@ button{cursor:pointer}
       <button class="btn primary" id="drvSend" type="button">Send to the screen</button>
       <h2>This remote</h2>
       <button class="btn" id="leave" type="button">Disconnect and use another code</button>
+      <a class="btn" href="./" style="text-align:center;text-decoration:none">Open the karaoke app on this device</a>
     </div>
   </div>
 </main>

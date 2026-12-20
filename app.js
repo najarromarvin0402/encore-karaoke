@@ -1795,6 +1795,20 @@
       drawQr($('remQr'), Remote.link());
     }
   }
+  /* The other way round: this device becomes the remote for another screen. */
+  $('remJoinBox').hidden = TV;
+  $('remJoinShow').addEventListener('click', () => { $('remJoinShow').hidden = true; $('remJoinRow').hidden = false; $('remJoin').focus(); });
+  const joinClean = (v) => String(v || '').toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 8);
+  $('remJoin').addEventListener('input', (e) => { const c = joinClean(e.target.value); e.target.value = c.length > 4 ? c.slice(0, 4) + '-' + c.slice(4) : c; $('remJoinErr').hidden = true; });
+  const joinGo = () => {
+    const c = joinClean($('remJoin').value), err = $('remJoinErr');
+    const say = (m) => { err.textContent = m; err.hidden = false; };
+    if (c.length !== 8) return say('Type the eight letters and numbers shown on the other screen.');
+    if (P.remote === true && c === Remote.code) return say('That is the code of this screen. Type the code shown on the screen you want to control.');
+    location.href = new URL('remote.html', location.href.split(/[?#]/)[0]).href + '#' + c;
+  };
+  $('remJoinGo').addEventListener('click', joinGo);
+  $('remJoin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); joinGo(); } });
   $('btnRemote').addEventListener('click', () => {
     if (P.remote == null) { setPref('remote', true); Remote.start(); }       // the first visit turns it on
     openDialog('dlgRemote'); renderRemote();

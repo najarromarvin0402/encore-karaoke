@@ -1,5 +1,5 @@
 /* MJN KaraOK: keeps a copy of the app on the device so it opens without the internet. */
-const VERSION = 'encore-v13';
+const VERSION = 'encore-v14';
 const CORE = ['./', 'index.html', 'app.js', 'engine.js', 'mic.js', 'spessa.min.js', 'spessasynth_processor.min.js',
   'vendor/webaudio-tinysynth.min.js', 'vendor/peerjs.min.js', 'vendor/qrcode.js', 'remote.html', 'remote.js', 'GeneralUserGS.sf3', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const KEEP = /\.(sf3|png|woff2?)$|\/vendor\//;                    // files that never change: answer from the copy first
