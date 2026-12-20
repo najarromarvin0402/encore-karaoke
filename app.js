@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 17;                                                  // shown in Settings, and told to remotes
+  const BUILD = 18;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1050,12 +1050,14 @@
     seen: new Map(), last: 0,
     plain(s) { const a = document.createElement('textarea'); a.innerHTML = String(s || ''); return a.value; },   // titles arrive with &amp; and friends
     explain(status, body) {
-      const err = (body && body.error) || {}, first = (err.errors && err.errors[0]) || {}, why = (first.reason || '') + ' ' + (err.status || ''), msg = err.message || '';
+      const err = (body && body.error) || {}, first = (err.errors && err.errors[0]) || {}, msg = err.message || '';
+      const why = (first.reason || '') + ' ' + (err.status || '') + ' ' + (Array.isArray(err.details) ? err.details.map((d) => (d && d.reason) || '').join(' ') : '');
       if (/quotaExceeded|dailyLimitExceeded|rateLimitExceeded/i.test(why)) return 'Today\'s YouTube searches are used up. They come back tomorrow.';
       if (status === 400 && /API key not valid/i.test(msg)) return 'Google did not accept the key. Check it under Add songs, Set up Google Drive.';
       if (/referer|referrer/i.test(msg)) return 'The Google key is limited to another website. In its settings, allow ' + location.origin + '/*';
       if (/are blocked|API_KEY_SERVICE_BLOCKED/i.test(msg + why)) return 'Your Google key is not allowed to search YouTube yet. In Google Cloud, edit the key and add "YouTube Data API v3" to its API restrictions.';
       if (/accessNotConfigured|SERVICE_DISABLED/i.test(why + msg) || /has not been used in project|is disabled/i.test(msg)) return 'YouTube search is not switched on for your Google key yet. In Google Cloud, enable "YouTube Data API v3", wait a minute, and try again.';
+      if (status === 403) return 'Your Google key cannot search YouTube yet. In Google Cloud: 1) open APIs & Services, Library, and enable "YouTube Data API v3"; 2) open Credentials, edit your key, and tick "YouTube Data API v3" under API restrictions. Then wait a few minutes and try again.';
       return 'YouTube search answered with an error' + (status ? ' (' + status + ')' : '') + '.' + (msg ? ' ' + msg.slice(0, 120) : '');
     },
     async search(q) {
@@ -2045,6 +2047,24 @@
   $('sizeDown').addEventListener('click', () => { setPref('size', Math.max(70, P.size - 10)); applyPrefs(); });
 
   /* ---------- your own pictures and videos behind the lyrics ---------- */
+  /* A photo straight from a phone or camera is far bigger than any screen. Showing it full size behind the lyrics
+     makes every change of picture stutter, so a picture is scaled to screen size once, when it is added. */
+  async function fitPicture(blob) {
+    if (!blob || /gif|svg/i.test(blob.type) || !window.createImageBitmap) return null;
+    let bmp;
+    try { bmp = await createImageBitmap(blob); } catch (e) { return null; }
+    try {
+      const draw = (max, q, asUrl) => {
+        const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+        const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+        return asUrl ? c.toDataURL('image/jpeg', q) : new Promise((res) => c.toBlob(res, 'image/jpeg', q));
+      };
+      const small = await draw(1920, 0.85), thumb = draw(220, 0.7, true);
+      if (!small) return null;
+      return { blob: small.size < blob.size || bmp.width > 1920 || bmp.height > 1920 ? small : blob, thumb };
+    } finally { if (bmp.close) bmp.close(); }
+  }
   const BG = {
     items: [], urls: new Map(), i: -1, timer: null, flip: false,
     url(item) {
@@ -2052,7 +2072,25 @@
       if (!this.urls.has(item.id)) this.urls.set(item.id, URL.createObjectURL(item.blob)); return this.urls.get(item.id);
     },
     live() { const d = this.items.find((x) => x.cloud); return d ? [d] : this.items; },   // the Drive video, when there is one, plays alone
-    async load() { this.items = (await store.all('bgs')).filter((x) => x && (x.blob || x.cloud)); this.apply(); },
+    async load() {
+      this.items = (await store.all('bgs')).filter((x) => x && (x.blob || x.cloud)); this.apply();
+      setTimeout(() => this.tidy(), 4000);
+    },
+    async tidy() {                                                  // pictures added before they were scaled: scale them now, one at a time
+      for (const item of this.items.slice()) {
+        if (item.kind !== 'image' || item.fit || !item.blob) continue;
+        const r = await fitPicture(item.blob);
+        if (!this.items.includes(item)) continue;
+        item.fit = true;
+        if (r) {
+          item.blob = r.blob; item.thumb = r.thumb;
+          if (this.urls.has(item.id)) { const old = this.urls.get(item.id); this.urls.delete(item.id); setTimeout(() => URL.revokeObjectURL(old), 30000); }
+        }
+        await store.putTo('bgs', item);
+        await new Promise((res) => setTimeout(res, 300));
+      }
+      if (!$('dlgSet').hidden) this.renderList();
+    },
     async fromDrive(f) {                                          // bgv.mp4 in the Drive folder: on for every song, on every device
       if (LS.get('driveBgOff', '') === f.id || this.fetching) return;
       let rec = this.items.find((x) => x.cloud);
@@ -2083,6 +2121,7 @@
     next() {
       const list = this.live();
       if (P.bg !== 'mine' || !list.length) return;
+      if (stage.dataset.mode === 'video' || stage.dataset.mode === 'yt') return;   // hidden behind the song's own video: nothing to change
       this.i = (this.i + 1) % list.length;
       const item = list[this.i], a = $('bgA'), b = $('bgB'), v = $('bgV');
       const show = (node) => { for (const x of [a, b, v]) x.classList.toggle('on', x === node); if (node !== v) v.pause(); };
@@ -2091,8 +2130,10 @@
         v.play().catch(() => {}); show(v); return;
       }
       const img = this.flip ? a : b; this.flip = !this.flip;
-      img.onload = () => show(img);
-      img.src = this.url(item);
+      img.onload = null;
+      const src = this.url(item); img.src = src;
+      const ready = () => { if (img.src === src || img.getAttribute('src') === src) show(img); };
+      if (img.decode) img.decode().then(ready, ready); else img.onload = ready;   // unpack the picture first, so the fade does not stutter
     },
     async add(files) {
       let n = 0, failed = 0;
@@ -2100,6 +2141,7 @@
         const kind = /^video\//.test(f.type) ? 'video' : /^image\//.test(f.type) ? 'image' : null;
         if (!kind) { failed++; continue; }
         const rec = { id: uid(), name: f.name, kind, blob: f };
+        if (kind === 'image') { const r = await fitPicture(f); rec.fit = true; if (r) { rec.blob = r.blob; rec.thumb = r.thumb; } }
         if (await store.putTo('bgs', rec)) { this.items.push(rec); n++; } else failed++;
       }
       $('bgMsg').textContent = (n ? 'Added ' + n + '. ' : '') + (failed ? failed + ' could not be added (pictures and MP4 or WebM videos only).' : '');
@@ -2120,7 +2162,7 @@
       for (const item of this.items) {
         const t = el('div', 'thumb');
         const m = document.createElement(item.kind === 'video' ? 'video' : 'img');
-        m.src = this.url(item); if (item.kind === 'video') { m.muted = true; m.preload = 'metadata'; } else m.alt = item.name;
+        if (item.kind === 'video') { m.muted = true; m.preload = 'metadata'; m.src = this.url(item); } else { m.alt = item.name; m.loading = 'lazy'; m.decoding = 'async'; m.src = item.thumb || this.url(item); }
         const x = el('button', '', '×'); x.type = 'button'; x.title = 'Remove ' + item.name; x.setAttribute('aria-label', x.title);
         x.addEventListener('click', () => this.remove(item));
         t.append(m, x); box.appendChild(t);
