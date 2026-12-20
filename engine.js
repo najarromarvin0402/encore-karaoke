@@ -328,23 +328,27 @@
   }
   /* The instrument banks: Standard is small and loads fast everywhere; Rich is bigger and fuller, downloaded the first
      time it is chosen and kept on the device after that. */
-  const BANKS = { standard: { file: 'GeneralUserGS.sf3', mb: 8, level: 2.0 }, rich: { file: 'MSBasic.sf3', mb: 51, level: 2.15 } };   // level: so both banks play at about the same loudness
+  const BANKS = { standard: { file: 'GeneralUserGS.sf3', mb: 8, level: 2.0 }, rich: { file: 'MSBasic.sf3', mb: 51.3, level: 2.15 } };   // level: so both banks play at about the same loudness
   async function fetchBank(name, onPct) {
     const plain = !!(global.ENCORE && global.ENCORE.standalone);    // the hosted page can only serve the small bank, as base64 text
     if (!plain) { const r = await fetch('GeneralUserGS.sf3.txt'); if (!r.ok) throw new Error('instrument bank answered ' + r.status); return fromBase64(await r.text()).buffer; }
     const res = await fetch((BANKS[name] || BANKS.standard).file);
     if (!res.ok) throw new Error('instrument bank answered ' + res.status);
+    // The server may compress the file on the way, so Content-Length can be smaller than what arrives: read every
+    // piece whatever the header says, and use it only for the progress figure.
     const total = +res.headers.get('Content-Length') || 0;
-    if (!onPct || !total || !res.body) return res.arrayBuffer();
-    const reader = res.body.getReader(), out = new Uint8Array(total);
+    if (!onPct || !res.body) return res.arrayBuffer();
+    const reader = res.body.getReader(), parts = [], expect = Math.max(total, (BANKS[name] || BANKS.standard).mb * 1e6);
     let got = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (got + value.length > out.length) return new Blob([out.subarray(0, got), value]).arrayBuffer();
-      out.set(value, got); got += value.length; onPct(Math.min(99, Math.floor(got * 100 / total)));
+      parts.push(value); got += value.length; onPct(Math.min(99, Math.floor(got * 100 / expect)));
     }
-    return out.buffer.slice(0, got);
+    const out = new Uint8Array(got);
+    let at = 0;
+    for (const v of parts) { out.set(v, at); at += v.length; }
+    return out.buffer;
   }
   async function sampledVoice() {
     const { ctx, midiGain } = Sound;

@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 26;                                                  // shown in Settings, and told to remotes
+  const BUILD = 27;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1158,7 +1158,8 @@
       toast(id === 'rich' ? 'Now playing with the Rich instruments.' : 'Now playing with the Standard instruments.');
     } catch (e) {
       setPref('bank', 'standard'); E.setBank('standard').catch(() => {});
-      toast('The Rich instruments could not be downloaded. Check the internet connection and try again.');
+      console.warn('Rich instruments:', e);
+      toast(navigator.onLine === false ? 'The Rich instruments need the internet the first time. Connect and try again.' : 'The Rich instruments could not be loaded (' + ((e && e.message) || e) + '). Try again.');
     }
     renderSound();
   }
