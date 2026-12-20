@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 15;                                                  // shown in Settings, and told to remotes
+  const BUILD = 16;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -1647,9 +1647,13 @@
       peer.on('open', () => { this.status = 'ready'; this.wasReady = true; this.takenTries = 0; renderRemote(); });
       peer.on('connection', (c) => this.accept(c));
       peer.on('disconnected', () => {
-        if (this.peer !== peer) return;
+        if (this.peer !== peer || this.takenWait) return;         // a code that is taken is dealt with where that is found out
         this.status = this.conns.size ? 'ready' : 'connecting'; renderRemote();
-        clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer && !peer.destroyed && peer.disconnected) try { peer.reconnect(); } catch (e) {} }, 3000);
+        clearTimeout(this.retry); this.retry = setTimeout(() => {
+          if (this.peer !== peer) return;
+          if (peer.destroyed) { this.stop(true); this.start(); }
+          else if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} }
+        }, 3000);
       });
       peer.on('error', (e) => {
         if (this.peer !== peer) return;
@@ -1658,10 +1662,19 @@
         // Phones talk to this screen directly. Losing the connection service only stops new phones from joining,
         // so phones already linked are left alone while the screen signs in again.
         if (type === 'unavailable-id' && !this.conns.size && !this.wasReady) {
+          // Another window of this app (a second tab, or the installed app beside the browser) is already using the
+          // code, or the service has not let go of our last visit yet. Try once more, then take a code of our own.
           this.takenTries = (this.takenTries || 0) + 1;
-          if (this.takenTries > 4) { this.status = 'taken'; this.stop(true); renderRemote(); return; }
           this.status = 'connecting'; renderRemote();
-          clearTimeout(this.retry); this.retry = setTimeout(() => { if (this.peer === peer) { this.stop(true); this.start(); } }, 12000);
+          clearTimeout(this.retry); this.takenWait = true;
+          this.retry = setTimeout(() => {
+            this.takenWait = false;
+            if (this.peer !== peer) return;
+            const tries = this.takenTries;
+            this.stop(true);
+            if (tries >= 2) this.newCode();
+            this.start(); this.takenTries = tries; renderRemote();
+          }, 3000);
           return;
         }
         this.status = this.conns.size ? 'ready' : 'offline'; renderRemote();
@@ -1683,7 +1696,7 @@
     },
     stop(keepStatus) {
       clearInterval(this.timer); clearInterval(this.watch); clearTimeout(this.retry);
-      const p = this.peer; this.peer = null; this.wasReady = false;
+      const p = this.peer; this.peer = null; this.wasReady = false; this.takenWait = false;
       for (const c of this.conns) { try { c.close(); } catch (e) {} }
       this.conns.clear();
       if (p) { try { p.destroy(); } catch (e) {} }
