@@ -1,7 +1,7 @@
 /* MJN KaraOK remote: a phone page that connects straight to a karaoke screen and sends it commands. */
 (function () {
   'use strict';
-  const BUILD = 29.1;
+  const BUILD = 29.2;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const store = { get(k) { try { return localStorage.getItem('encore.remote.' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('encore.remote.' + k, v); } catch (e) {} } };
@@ -205,7 +205,8 @@
       if (m.last !== false) { R.songs = R.incoming; R.incoming = []; renderSongs(); }
     }
     else if (m.t === 'found' && Array.isArray(m.songs)) {                 // on the relay the screen does the searching
-      if (String(m.q || '') !== $('search').value.trim() || (m.cat && m.cat !== R.cat)) return;         // an answer to something typed earlier
+      if (String(m.q || '') !== $('search').value.trim() || (m.cat && m.cat !== R.cat)) return;
+      if (m.cat === 'popular' && !m.q && !(m.songs || []).length && !R.pickedPopular) { R.cat = 'all'; askFind(); return; }         // an answer to something typed earlier
       R.songs = m.songs.map((s) => ({ id: s[0], num: String(s[1]), title: String(s[2]), artist: String(s[3] || ''), kind: s[4], cat: s[5] || '', pop: +s[6] || 0 })); R.total = +m.n || 0; renderSongs();
     }
     else if (m.t === 'state') { R.state = m; renderState(); }
@@ -258,6 +259,7 @@
     const q = $('search').value.trim().toLowerCase(), list = $('songs'), words = fold(q).split(' ').filter(Boolean);
     list.textContent = '';
     let shown = 0, songs = R.songs;
+    if (R.cat === 'popular' && !R.pickedPopular && !R.lite && R.songs.length && !R.songs.some((s) => s.pop)) R.cat = 'all';   // a songbook without the popular songs opens on All
     const CAT = { pinoy: 'p', intl: 'i', others: 'o' }[R.cat];
     if (!R.lite && R.cat === 'popular' && !words.length) songs = R.songs.filter((s) => s.pop).sort((a, b) => a.pop - b.pop);
     else if (!R.lite && CAT) songs = R.songs.filter((s) => s.cat === CAT);
@@ -287,7 +289,7 @@
 
   $('cats').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    R.cat = b.dataset.c; $('songs').scrollTop = 0; window.scrollTo(0, 0);
+    R.cat = b.dataset.c; if (R.cat === 'popular') R.pickedPopular = true; $('songs').scrollTop = 0; window.scrollTo(0, 0);
     if (R.lite) askFind(); renderSongs();
   });
   /* The nickname: asked once, kept on this phone, shown on the screen with each song reserved from here. */

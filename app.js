@@ -1,7 +1,7 @@
 /* MJN KaraOK: screens, songbook, queue and song maker. */
 (function () {
   'use strict';
-  const BUILD = 29.1;                                                  // shown in Settings, and told to remotes
+  const BUILD = 29.2;                                                  // shown in Settings, and told to remotes
   const $ = (id) => document.getElementById(id);
   const E = window.Engine;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -11,6 +11,10 @@
   };
 
   /* ---------- songs kept in this browser ---------- */
+  const forStore = (s) => {                                         // a song on the song drive keeps its file on the drive, not in here
+    if (!s.usb || !(s.blob || (s.usb.vocal && s.vocal))) return s;
+    const c = Object.assign({}, s); delete c.blob; if (s.usb.vocal) delete c.vocal; return c;
+  };
   const store = {
     db: null, ok: false,
     open() {
@@ -35,13 +39,13 @@
     put(song) {
       if (!this.ok || song.demo) return Promise.resolve(!!song.demo);
       return new Promise((res) => {
-        try { const tx = this.db.transaction('songs', 'readwrite'); tx.objectStore('songs').put(song); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch (e) { res(false); }
+        try { const tx = this.db.transaction('songs', 'readwrite'); tx.objectStore('songs').put(forStore(song)); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch (e) { res(false); }
       });
     },
     putMany(list) {                                               // thousands of songs in a few steps, not one step each
       if (!this.ok) return Promise.resolve(false);
       const step = (from) => new Promise((res) => {
-        try { const tx = this.db.transaction('songs', 'readwrite'), os = tx.objectStore('songs'); for (const s of list.slice(from, from + 4000)) os.put(s); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch (e) { res(false); }
+        try { const tx = this.db.transaction('songs', 'readwrite'), os = tx.objectStore('songs'); for (const s of list.slice(from, from + 4000)) os.put(forStore(s)); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch (e) { res(false); }
       });
       return (async () => { for (let i = 0; i < list.length; i += 4000) if (!(await step(i))) return false; return true; })();
     },
@@ -166,8 +170,8 @@
     return String(Math.min(99999, max + 1)).padStart(5, '0');
   }
   const label = (s) => s.num + '  ' + s.title + (s.artist ? ' · ' + s.artist : '');
-  const online = (s) => !!(s.cloud && !s.blob);                  // listed from Google Drive, not copied to this device yet
-  const hasLyrics = (s) => !!s.lrc || !!s.builtIn || (online(s) && (s.kind === 'midi' || !!s.cloud.lrcId));
+  const online = (s) => !s.blob && !!(s.cloud || s.usb);          // listed from Google Drive or the song drive, file not loaded yet
+  const hasLyrics = (s) => !!s.lrc || !!s.builtIn || (online(s) && (s.kind === 'midi' || !!(s.cloud && s.cloud.lrcId) || !!(s.usb && s.usb.lrc)));
   const sortSongs = () => S.songs.sort((a, b) => (a.num < b.num ? -1 : a.num > b.num ? 1 : 0));
   const KEYS = new WeakMap();                  // each song's folded title and artist, for the songbook (see keyOf)
   async function save(song) {
@@ -386,8 +390,7 @@
     try {
       let lines = [];
       if (online(song)) {
-        $('nowTime').textContent = 'Getting the song from Google Drive…';
-        await Drive.fetchSong(song, (pc) => { if (S.cur === song) $('nowTime').textContent = 'Getting the song from Google Drive… ' + pc + '%'; });
+        await fetchRemote(song, (pc) => { if (S.cur === song) $('nowTime').textContent = 'Getting the song from Google Drive… ' + pc + '%'; });
         if (S.cur !== song) return;
       }
       if (song.kind === 'midi') {
@@ -740,7 +743,7 @@
     li.appendChild(el('span', 'n', s.num));
     const t = el('div', 't'), b = el('b', '', s.title);
     b.appendChild(el('span', 'tag', tagFor(s)));
-    if (online(s)) b.appendChild(el('span', 'tag', 'ONLINE'));
+    if (online(s) && !s.usb) b.appendChild(el('span', 'tag', 'ONLINE'));
     if ((s.kind === 'midi' || s.kind === 'audio') && !hasLyrics(s)) b.appendChild(el('span', 'tag warn', 'NO LYRICS'));
     t.append(b, el('span', '', s.artist || (s.kind === 'link' ? (WEB ? 'Plays from YouTube' : 'Opens on YouTube') : 'Unknown artist')));
     if (!opts.queue && S.filter === 'history' && s.best) b.appendChild(el('span', 'tag', 'BEST ' + s.best));
@@ -1613,9 +1616,10 @@
   }
   $('btnAdd').addEventListener('click', () => { $('addResult').hidden = true; $('ytErr').hidden = true; openDialog('dlgAdd'); });
   $('btnDrive').addEventListener('click', () => { closeDialog('dlgAdd'); renderDrive(); openDialog('dlgDrive'); });
+  $('usbGo').addEventListener('click', () => { Usb.sync(false).then((r) => { if (!r) renderUsb(); }, (e) => { usbStatus(e.message); }); });
   $('drvGo').addEventListener('click', driveCheck);
   $('drvOff').addEventListener('click', async () => {             // forget the folder; songs already copied here stay as ordinary songs
-    const keepers = S.songs.filter((s) => s.cloud && s.blob), drop = new Set(S.songs.filter((s) => s.cloud && !s.blob));
+    const keepers = S.songs.filter((s) => s.cloud && (s.blob || s.usb)), drop = new Set(S.songs.filter((s) => s.cloud && !s.blob && !s.usb));
     if (S.cur && drop.has(S.cur)) toIdle();
     for (const s of keepers) delete s.cloud;
     S.songs = S.songs.filter((s) => !drop.has(s)); S.queue = S.queue.filter((q) => !drop.has(q.song));
@@ -1965,6 +1969,136 @@
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     },
   };
+  /* ---------- songs on a USB drive (the TV app only) ---------- */
+  /* The TV app reads a USB drive with a "songs" folder: the songbook comes from the drive, songs play straight from it,
+     and bgv.mp4 on the drive is the background. Nothing is copied into the app, and no internet or key is needed. */
+  const Usb = {
+    native: window.MJNUsb || null, info: null, present: false, busy: false, ticket: 0, wait: null,
+    cfg: LS.get('usb', { count: 0, base: '' }),
+    url(abs) { return 'https://mjn-usb.local/f?p=' + encodeURIComponent(abs); },
+    fileUrl(rel) { return this.info && this.info.base ? this.url(this.info.base.replace(/\/$/, '') + '/' + rel) : ''; },
+    find() {
+      if (!this.native) return { state: 'none' };
+      try { this.info = JSON.parse(this.native.find()); } catch (e) { this.info = { state: 'error' }; }
+      this.present = this.info.state === 'ok';
+      return this.info;
+    },
+    list() {                                                        // the file names under the songs folder, from the TV app
+      const ticket = ++this.ticket, names = [];
+      return new Promise((res, rej) => {
+        const t = setTimeout(() => { this.wait = null; rej(new Error('The song drive took too long to read.')); }, 300000);
+        this.wait = { ticket, add: (n) => { for (const x of n) names.push(x); if (names.length % 15000 < 3000) usbStatus('Reading the song drive… ' + names.length.toLocaleString() + ' files'); },
+          done: (d) => { clearTimeout(t); this.wait = null; if (d && d.error) rej(new Error(d.error)); else res(names); } };
+        this.native.scan(this.info.base, ticket);
+      });
+    },
+    async sync(quiet) {
+      if (!this.native || this.busy) return null;
+      const info = this.find();
+      renderUsb();
+      if (info.state !== 'ok') { BG.apply(); return null; }
+      this.busy = true;
+      try {
+        usbStatus('Reading the song drive…');
+        const names = await this.list();
+        const known = new Map(), byFile = new Map();
+        for (const s of S.songs) { if (s.usb) known.set(s.usb.p.toLowerCase(), s); else if (s.cloud && !s.blob && s.fileName) byFile.set(s.fileName.toLowerCase(), s); }
+        const dirOf = (rel) => rel.slice(0, rel.lastIndexOf('/') + 1), fileOf = (rel) => rel.slice(rel.lastIndexOf('/') + 1);
+        const lrcs = new Map(), vocals = new Map(), media = [];
+        for (const rel of names) {
+          const name = fileOf(rel);
+          if (BGV.test(name)) continue;
+          const k = kindOf({ name, type: '' });
+          const vb = k === 'audio' ? vocalBase(splitName(name)[0]) : '';
+          if (vb) { vocals.set((dirOf(rel) + vb).toLowerCase(), rel); continue; }
+          if (k === 'lrc') lrcs.set((dirOf(rel) + splitName(name)[0]).toLowerCase(), rel); else if (k) media.push([rel, name, k]);
+        }
+        const order = guessOrder(media.map(([, name]) => splitName(name)[0]));
+        const used = new Set(S.songs.map((s) => s.num)), seen = new Set(), changed = [];
+        let at = 10001, added = 0, full = 0;
+        const freeNum = () => { while (used.has(String(at)) && at < 99999) at++; return String(at); };
+        for (const [rel, name, k] of media) {
+          const key = rel.toLowerCase(); seen.add(key);
+          const stem = (dirOf(rel) + splitName(name)[0]).toLowerCase();
+          const lrc = k === 'video' ? '' : (lrcs.get(stem) || ''), vocal = k === 'video' ? '' : (vocals.get(stem) || '');
+          let s = known.get(key);
+          if (!s && byFile.has(name.toLowerCase())) { s = byFile.get(name.toLowerCase()); byFile.delete(name.toLowerCase()); }   // already listed from Google Drive: keep its number
+          if (s) {
+            if (!s.usb || s.usb.p !== rel || s.usb.lrc !== lrc || s.usb.vocal !== vocal) { s.usb = { p: rel, lrc, vocal }; changed.push(s); }
+            continue;
+          }
+          if (S.songs.length >= Drive.MAX) { full++; continue; }
+          const base = splitName(name)[0];
+          let num = '';
+          const lead = stripLead(base).lead;
+          if (lead.length === 5 && +lead > 0 && !used.has(lead)) num = lead;
+          if (!num) num = freeNum();
+          used.add(num);
+          const nm = namesBy(base, order);
+          s = { id: uid(), num, kind: k, fileName: name, size: 0, blob: null, title: nm.title || base, artist: nm.artist, lrc: null, builtIn: false, offset: 0, added: Date.now(), sung: 0, usb: { p: rel, lrc, vocal } };
+          S.songs.push(s); changed.push(s); added++;
+        }
+        if (changed.length) await store.putMany(changed);
+        const drop = new Set(S.songs.filter((s) => s.usb && !s.cloud && !seen.has(s.usb.p.toLowerCase()) && S.cur !== s));   // taken off the drive
+        if (drop.size) { S.songs = S.songs.filter((s) => !drop.has(s)); S.queue = S.queue.filter((q) => !drop.has(q.song)); await store.delMany(Array.from(drop, (s) => s.id)); }
+        const fixed = await fixNames(S.songs.filter((s) => s.usb), order);
+        const bgOn = !!(this.cfg.bgOn || info.bgv);
+        if (info.bgv && !this.cfg.bgOn) { setPref('bg', 'mine'); applyPrefs(); }   // bgv.mp4 on the drive: the background for every song
+        this.cfg = { count: media.length, base: info.base, checked: Date.now(), bgOn }; LS.set('usb', this.cfg);
+        sortSongs(); renderAll(); BG.apply();
+        if (fixed && !quiet) toast('Fixed the title and artist of ' + fixed.toLocaleString() + ' songs.');
+        if (added || !quiet) toast(added ? 'Song drive: added ' + added.toLocaleString() + (added === 1 ? ' song.' : ' songs.') : 'Song drive: ' + media.length.toLocaleString() + ' songs, all in the songbook.');
+        if (full) toast('The songbook is full at ' + Drive.MAX.toLocaleString() + ' songs; ' + full.toLocaleString() + ' on the drive were left out.');
+        return { added, total: media.length, gone: drop.size };
+      } finally { this.busy = false; renderUsb(); }
+    },
+    async fetchSong(song) {                                         // read one song from the drive for this time only
+      const get = async (rel) => { const r = await fetch(this.fileUrl(rel)); if (!r.ok) throw new Error('The song drive did not send ' + fileOfRel(rel) + '. Is the drive still plugged in?'); return r.blob(); };
+      let blob;
+      try { blob = await get(song.usb.p); } catch (e) { this.find(); renderUsb(); throw e.message ? e : new Error('Plug the song drive into the TV to sing this song.'); }
+      if (!blob.size) throw new Error('That song file on the drive is empty.');
+      if (song.usb.lrc && !song.lrc) { try { const l = await (await get(song.usb.lrc)).text(); if (E.parseLrc(l).lines.length) song.lrc = l; } catch (e) {} }
+      if (song.usb.vocal && !song.vocal) { try { const v = await get(song.usb.vocal); if (v.size) song.vocal = v; } catch (e) {} }
+      if (song.kind === 'midi') { try { song.builtIn = E.extractMidiLyrics(E.parseMidi(await blob.arrayBuffer())).lines.length > 0; } catch (e) {} }
+      song.blob = blob;
+      await save(song);
+    },
+    bgvUrl() { return this.present && this.info.bgv ? this.url(this.info.bgv) : ''; },
+  };
+  const fileOfRel = (rel) => String(rel).slice(String(rel).lastIndexOf('/') + 1);
+  async function fetchRemote(song, onPct) {                       // load a song kept elsewhere: the song drive first, then Google Drive
+    if (song.blob) return;
+    if (song.usb && Usb.native) {
+      if (!Usb.present) Usb.find();
+      if (Usb.present) return Usb.fetchSong(song);
+      if (!song.cloud) throw new Error('This song is on the song drive. Plug the drive into the TV.');
+    }
+    if (song.cloud) { $('nowTime').textContent = 'Getting the song from Google Drive…'; return Drive.fetchSong(song, onPct); }
+    throw new Error('This song is on the song drive. Plug the drive into the TV.');
+  }
+  let usbNote = '';
+  function usbStatus(text) { usbNote = text; renderUsb(); }
+  function renderUsb() {
+    const box = $('usbBox');
+    if (!box) return;
+    box.hidden = !Usb.native;
+    if (!Usb.native) return;
+    const i = Usb.info || {}, n = S.songs.filter((s) => s.usb).length;
+    const text = Usb.busy ? usbNote
+      : i.state === 'ok' ? 'Song drive connected: ' + n.toLocaleString() + (n === 1 ? ' song' : ' songs') + ' in the songbook' + (i.bgv ? ', background video bgv.mp4 found.' : '. No bgv.mp4 on the drive.')
+      : i.state === 'permission' ? 'Allow MJN KaraOK to read the USB drive (answer the question on the screen).'
+      : i.state === 'denied' ? 'MJN KaraOK may not read USB drives. Allow "Files and media" for MJN KaraOK in the TV\'s app settings, then press Check the drive.'
+      : i.state === 'nosongs' ? 'A USB drive is plugged in, but it has no folder called "songs". Put the songs in a folder named songs at the top of the drive.'
+      : n ? 'The song drive is not plugged in. Its ' + n.toLocaleString() + ' songs stay in the songbook and play when it is back.'
+      : 'Plug in a USB drive with your songs in a folder called "songs" (and bgv.mp4 for the background).';
+    $('usbNote').textContent = text;
+    $('usbGo').disabled = Usb.busy;
+  }
+  window.MJNUsbEvent = (type, d) => {                               // messages from the TV app
+    if (type === 'files' && Usb.wait && d && d.ticket === Usb.wait.ticket) Usb.wait.add(d.names || []);
+    else if (type === 'done' && Usb.wait && d && d.ticket === Usb.wait.ticket) Usb.wait.done(d);
+    else if (type === 'changed') { clearTimeout(Usb.changeT); Usb.changeT = setTimeout(() => { Usb.sync(true).catch((e) => toast(e.message)); }, 1500); }   // a drive plugged in or pulled out
+  };
   function renderDrive(msg, bad) {
     const st = $('drvStatus');
     $('drvLink').value = Drive.cfg.link || ''; $('drvKey').value = Drive.cfg.key || '';
@@ -2013,8 +2147,8 @@
     makerStep(1);
     openDialog('dlgMake');
     if (song && online(song)) {
-      $('mkFileName').textContent = 'Getting the song from Google Drive…';
-      try { await Drive.fetchSong(song); } catch (e) { toast(e.message); closeDialog('dlgMake'); return; }
+      $('mkFileName').textContent = song.usb ? 'Reading the song drive…' : 'Getting the song from Google Drive…';
+      try { await fetchRemote(song); } catch (e) { toast(e.message); closeDialog('dlgMake'); return; }
       if (M.song !== song) return;
       $('mkFileName').textContent = 'Music: ' + (song.fileName || song.title);
     }
@@ -2857,12 +2991,14 @@
   const BG = {
     items: [], urls: new Map(), i: -1, timer: null, flip: false,
     url(item) {
+      if (item.usb) return Usb.bgvUrl();
       if (!item.blob) return Drive.mediaUrl(item.cloud);            // not copied to this device yet: play it straight from Google Drive
       if (!this.urls.has(item.id)) this.urls.set(item.id, URL.createObjectURL(item.blob)); return this.urls.get(item.id);
     },
     // The Drive video, when there is one, plays alone; if Drive will not send it (its daily download limit for one
     // file), the pictures and videos added here play instead until the app is opened again.
     live() {
+      if (Usb.bgvUrl()) return [this.usbItem || (this.usbItem = { id: 'usb-bgv', name: 'bgv.mp4', kind: 'video', usb: true })];   // bgv.mp4 on the song drive comes first
       const d = this.items.find((x) => x.cloud), own = this.items.filter((x) => !x.cloud);
       if (d && (this.driveFailed !== d.id || d.blob)) return [d];
       return own.length ? own : d ? [d] : [];
@@ -2908,7 +3044,9 @@
       const list = this.live(), on = P.bg === 'mine' && list.length > 0;
       stage.classList.toggle('hasbg', on);
       clearInterval(this.timer); this.timer = null;
-      if (!on) { $('bgV').pause(); return; }
+      const v = $('bgV');
+      if (/^usb-bgv:/.test(v.dataset.item || '') && v.dataset.item !== 'usb-bgv:' + Usb.bgvUrl()) { v.pause(); v.removeAttribute('src'); v.load(); v.dataset.item = ''; this.i = -1; }   // the song drive left, or came back somewhere else
+      if (!on) { v.pause(); return; }
       if (this.i < 0 || this.i >= list.length) this.next();
       else if (list[this.i].kind === 'video' && $('bgV').paused) $('bgV').play().catch(() => {});
       if (P.bgEvery > 0 && list.length > 1) this.timer = setInterval(() => this.next(), P.bgEvery * 1000);
@@ -2921,7 +3059,8 @@
       const item = list[this.i], a = $('bgA'), b = $('bgB'), v = $('bgV');
       const show = (node) => { for (const x of [a, b, v]) x.classList.toggle('on', x === node); if (node !== v) v.pause(); };
       if (item.kind === 'video') {
-        if (v.dataset.item !== item.id + ':' + (item.blob ? 'here' : 'drive') || v.error) { v.dataset.item = item.id + ':' + (item.blob ? 'here' : 'drive'); v.src = this.url(item); }   // one video keeps running; it does not start over at every song
+        const tag = item.id + ':' + (item.usb ? Usb.bgvUrl() : item.blob ? 'here' : 'drive');
+        if (v.dataset.item !== tag || v.error) { v.dataset.item = tag; v.src = this.url(item); }   // one video keeps running; it does not start over at every song
         v.play().catch(() => {}); show(v); return;
       }
       const img = this.flip ? a : b; this.flip = !this.flip;
@@ -3000,8 +3139,9 @@
     E.setTone(S.bass, S.treble); renderSound();
     applyPrefs(); BG.load(); renderMic(); renderTakes();
     renderRemote(); if (WEB && P.remote === true) Remote.start();
-    renderDrive();
+    renderDrive(); renderUsb();
     $('buildNo').textContent = 'Version ' + BUILD;
+    if (Usb.native) setTimeout(() => { Usb.sync(true).catch((e) => usbStatus(e.message)); }, 1200);   // the song drive, when one is plugged in
     if (WEB && Drive.on() && ((Drive.cfg.count || 0) < 3000 || Date.now() - (Drive.cfg.checked || 0) > 6 * 3600e3)) setTimeout(() => { Drive.sync(true).then(() => renderDrive(), () => {}); }, 2500);   // pick up songs added to the folder since last time
     if (TV) setTimeout(() => navFocus(navStart(document.body, navItems(document.body))), 300);
     E._sound.bank = P.bank === 'rich' ? 'rich' : 'standard';
